@@ -1,0 +1,72 @@
+# Sidereal
+
+Sidereal is a Windows screensaver written in Rust and Direct3D 11 that renders 24 EVE Online scenes directly from a local EVE Online installation. It parses CCP's `.black` Space Object Factory files, Granny2 `.gr2` meshes, `.dds` textures and cubemaps, and EVE's own compiled `.sm_hi` DirectX 11 PBR shaders at runtime.
+
+No EVE Online files are stored in this repository or bundled in `Sidereal.scr`. Every ship, station, planet, nebula cubemap, and shader is read on demand from your EVE Online SharedCache directory.
+
+![Jita IV-4 Caldari Navy Assembly Plant undock with ship traffic and station lights](docs/screenshots/jita-undock.png)
+
+## Screenshots
+
+| Jita IV Moon 4 | Upwell Keepstar |
+|---|---|
+| ![Jita IV Moon 4](docs/screenshots/jita-moon4.png) | ![Upwell Keepstar](docs/screenshots/keepstar.png) |
+
+| Amarr Abaddon | Gallente cruiser patrol |
+|---|---|
+| ![Amarr Abaddon](docs/screenshots/abaddon.png) | ![Gallente cruiser patrol](docs/screenshots/gallente-cruiser.png) |
+
+| Obelisk with ORE repair drones |
+|---|
+| ![Obelisk with ORE repair drones](docs/screenshots/obelisk-ore.png) |
+
+## Requirements
+
+- Windows 10 or Windows 11 with a DirectX 11 GPU
+- A local EVE Online installation with `ResFiles` and `tq/resfileindex.txt` (SharedCache, Steam, or standalone path such as `E:\EVE`)
+
+## Install
+
+1. Download `Sidereal.scr` from the [Releases](https://github.com/cyberbalsa/sidereal/releases) page.
+2. Right-click `Sidereal.scr` and select Install, or copy it into `C:\Windows\System32\`.
+3. Open Windows Screen Saver Settings, select Sidereal, and click Settings.
+4. Confirm the detected EVE Online folder or browse to your install directory. Sidereal checks `E:\EVE`, `C:\EVE`, `%LOCALAPPDATA%\CCP\EVE\SharedCache`, and common Steam paths on first launch.
+
+Settings are stored in `%LOCALAPPDATA%\Sidereal\settings.json`.
+
+## Features and configuration
+
+Sidereal ships with 24 scenes grouped into three playlists (New Eden with all 24 scenes, Station traffic with 10 docking and yard scenes, and Capital & Fleet with 14 titan, supercarrier, and patrol scenes) plus a custom scene picker. The Settings dialog lets you set scene duration (24, 40, 60, or 90 seconds), frame rate cap (30, 50, 60, 100, 120, or uncapped), render scale (Balanced, Native, or Supersampled), shuffle order, and multi-monitor mode.
+
+On multi-monitor setups, each display gets its own window, swap chain, and independent scene sequence by default, sharing one D3D11 device and EVE asset cache. Turning off independent monitors mirrors the same scene across all screens.
+
+In windowed preview mode (`--play` or `--traffic`), press Left or Right Arrow to switch scenes, Space to pause, and Esc to exit.
+
+## Command-line options
+
+| Flag | Behavior |
+|---|---|
+| `/s` | Run fullscreen screensaver across all monitors |
+| `/c` | Open the Settings dialog |
+| `/p <hwnd>` | Run embedded thumbnail preview in Windows Screen Saver Properties |
+| `--play [--shot N]` | Open interactive windowed preview (optionally starting at scene `N`) |
+| `--traffic` | Open windowed preview restricted to the 10-scene Station traffic playlist |
+| `--list-scenes` | Print all 24 scene indices, names, and regions |
+| `--test-all-hulls` | Load all EVE `.sm_hi` shaders and verify all 88 unique assets across all 24 scenes |
+| `--capture <idx> <u> <out.png>` | Render scene `<idx>` at normalized time `<u>` (`0.0` to `1.0`) to a PNG |
+
+## Build from source
+
+Requires the Rust toolchain (`x86_64-pc-windows-msvc`) on Windows:
+
+```powershell
+.\build.ps1
+```
+
+This compiles the release binary and copies it to `Release\Sidereal.scr` (about 1.3 MB, no external DLLs). Pass `-Play` to launch a windowed preview right after building, or `-Settings` to open the configuration dialog.
+
+For internals on the EVE file parsers, DX11 pass structure, and Carbon SOF parity details, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). For third-party notices, see [CREDITS.md](CREDITS.md).
+
+## License
+
+Code in this repository is licensed under the MIT License; see [LICENSE](LICENSE). EVE Online assets remain the property of CCP ehf. and are read only from your local EVE Online installation.
