@@ -24,9 +24,9 @@ No EVE Online files are stored in this repository or bundled in `EveScreensaver.
 |---|---|
 | ![Amarr Abaddon](docs/screenshots/abaddon.png) | ![Gallente cruiser patrol](docs/screenshots/gallente-cruiser.png) |
 
-| Obelisk with ORE repair drones |
-|---|
-| ![Obelisk with ORE repair drones](docs/screenshots/obelisk-ore.png) |
+| Obelisk with ORE repair drones | EVE Photon Settings UI (Live 3D Preview) |
+|---|---|
+| ![Obelisk with ORE repair drones](docs/screenshots/obelisk-ore.png) | ![EVE Photon Settings UI with live 3D DirectX 11 preview](docs/screenshots/settings-ui.png) |
 
 ## Requirements
 
@@ -44,7 +44,7 @@ Settings are stored in `%LOCALAPPDATA%\EveScreensaver\settings.json`.
 
 ## Features and configuration
 
-EVE Screensaver ships with 54 scenes grouped into four playlists (New Eden with all 54 scenes, Station traffic with 14 docking, stargate, and shipyard scenes, Capital & Fleet with 26 titan, mining, and exploration scenes, and Fleet battles with 14 capital clashes, Doomsday strikes, dreadbombs, and pirate raids) plus a custom scene picker. The Settings dialog lets you set scene duration (24, 40, 60, or 90 seconds), frame rate cap (30, 50, 60, 100, 120, or uncapped), render scale (Balanced, Native, or Supersampled), shuffle order, multi-monitor mode, and per-shot ship and SKIN randomization.
+EVE Screensaver ships with 54 scenes grouped into four playlists (New Eden with all 54 scenes, Station traffic with 14 docking, stargate, and shipyard scenes, Capital & Fleet with 26 titan, mining, and exploration scenes, and Fleet battles with 14 capital clashes, Doomsday strikes, dreadbombs, and pirate raids) plus a custom scene picker. The EVE Photon-themed Settings dialog (`/c`) includes a live embedded 16:9 DirectX 11 3D preview viewport for browsing scenes, stepping `Prev`/`Next`, pausing, and rerolling SKINs in place, alongside controls for scene duration (24, 40, 60, or 90 seconds), frame rate cap (30, 50, 60, 100, 120, or uncapped), render scale (Balanced, Native, or Supersampled), shuffle order, multi-monitor mode, and per-shot ship and SKIN randomization.
 
 When randomization is enabled (the default), each time a scene starts it rolls a deterministic per-shot seed that varies ships across same-faction peer classes, applies real EVE Online SKIN faction files from your local install (Imperial Navy, Sarum, Kador, Khanid, Caldari Navy, Kaalakiota, Ishukone, Federation Navy, Republic Fleet, Brutor, Black Friday, and pirate/Triglavian liveries), and shifts nebula orientation. Landmark stations, citadels, stargates, and Jita's regional sky stay intact.
 
