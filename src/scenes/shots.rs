@@ -1,10 +1,13 @@
 use glam::{Mat4, Vec3};
 use std::f32::consts::{PI, TAU};
 
+use crate::scenes::battles_fleet;
+use crate::scenes::battles_ops;
+use crate::scenes::spectacles;
 use crate::scenes::traffic::{Lane, PortTraffic, traffic_at_jita, traffic_at_keep, traffic_at_yard};
-use crate::scenes::{Actor, RepairLink, Scene, Shot, Viewpoint, euler_yxz};
+use crate::scenes::{Actor, Beam, Scene, Shot, Viewpoint, euler_yxz};
 
-/// All 24 pure EVE Online scenes (all non-EVE Frontier scenes removed!).
+/// All 54 pure EVE Online scenes.
 pub const SHOTS: &[Shot] = &[
     Shot { name: "Golden hour", region: "Amarr space", build: sovereign },
     Shot { name: "Bastion", region: "Amarr station", build: citadel },
@@ -30,7 +33,41 @@ pub const SHOTS: &[Shot] = &[
     Shot { name: "Final approach", region: "Upwell Keepstar • Inbound", build: final_approach },
     Shot { name: "The yards", region: "Caldari construction yard", build: yard },
     Shot { name: "Service call", region: "Obelisk • ORE drones", build: service },
+    // 14 Epic EVE Online Fleet Battles & Skirmishes (24..37)
+    Shot { name: "Judgment Day", region: "Bleak Lands • Amarr–Minmatar", build: battles_fleet::judgment_day },
+    Shot { name: "Shattered Throne", region: "B-R5RB • Titan Doomsday", build: battles_fleet::shattered_throne },
+    Shot { name: "Dreadbomb", region: "Delve • Keepstar Siege", build: battles_fleet::dreadbomb },
+    Shot { name: "Railgun Alley", region: "Black Rise • Caldari–Gallente", build: battles_fleet::railgun_alley },
+    Shot { name: "Triangle of Fire", region: "Pochven • Triglavian Ambush", build: battles_fleet::triangle_of_fire },
+    Shot { name: "Swarming Skies", region: "Fountain • Supercarrier Clash", build: battles_fleet::swarming_skies },
+    Shot { name: "Bastion Stand", region: "Molden Heath • Marauder Stand", build: battles_fleet::bastion_stand },
+    Shot { name: "Gate Camp", region: "Rancer • Lowsec Ambush", build: battles_fleet::gate_camp },
+    Shot { name: "Blood Harvest", region: "Delve • Blood Raider Raid", build: battles_fleet::blood_harvest },
+    Shot { name: "Incursion", region: "Domain • Sansha's Nation", build: battles_fleet::incursion },
+    Shot { name: "Echoes of Anoikis", region: "J-Space • Shattered Wormhole", build: battles_ops::echoes_of_anoikis },
+    Shot { name: "Missile Storm", region: "Venal • Guristas Ambush", build: battles_ops::missile_storm },
+    Shot { name: "Retribution", region: "Uedama • CONCORD Response", build: battles_ops::retribution },
+    Shot { name: "Broadside", region: "Syndicate • Serpentis vs Mordu", build: battles_ops::broadside },
+    // 16 New Eden Operations, Monuments & Deep-Space Spectacles (38..53)
+    Shot { name: "Cynosural", region: "Nullsec • Titan Bridge", build: battles_ops::cynosural },
+    Shot { name: "Moon Fracture", region: "Metropolis • Rorqual Belt", build: battles_ops::moon_fracture },
+    Shot { name: "Stargate Transit", region: "The Forge • Jump Gate", build: battles_ops::stargate_transit },
+    Shot { name: "Fortizar Foundry", region: "Perimeter • Upwell Citadel", build: battles_ops::fortizar_foundry },
+    Shot { name: "The Glass Spire", region: "Amarr Prime • Honor Guard", build: battles_ops::the_glass_spire },
+    Shot { name: "Iron Fleet", region: "Lonetrek • Caldari Navy Review", build: battles_ops::iron_fleet },
+    Shot { name: "Vertical Rust", region: "Heimatar • Minmatar Drydock", build: spectacles::vertical_rust },
+    Shot { name: "Emerald Tide", region: "Essence • Gallente Sovereign", build: spectacles::emerald_tide },
+    Shot { name: "Ring Skimmer", region: "Placid • Gas Giant Horizon", build: spectacles::ring_skimmer },
+    Shot { name: "Thera Rift", region: "Thera • Wormhole Anomaly", build: spectacles::thera_rift },
+    Shot { name: "Night Market", region: "Jita IV • Nocturnal Approach", build: spectacles::night_market },
+    Shot { name: "Skyward Shield", region: "Genesis • Upwell Bastion", build: spectacles::skyward_shield },
+    Shot { name: "Legion Patrol", region: "Pure Blind • Mordu's Legion", build: spectacles::legion_patrol },
+    Shot { name: "Drydock Overhaul", region: "Sinq Laison • Capital Repair", build: spectacles::drydock_overhaul },
+    Shot { name: "Silent Convoy", region: "Aridia • Deep-Space Hauler", build: spectacles::silent_convoy },
+    Shot { name: "Pochven Pilgrimage", region: "Krai Perun • Triglavian Conduit", build: spectacles::pochven_pilgrimage },
 ];
+
+const _: () = assert!(SHOTS.len() == crate::settings::SCENE_COUNT);
 
 fn sovereign(u: f32) -> Scene {
     let mut s = Scene {
@@ -771,12 +808,12 @@ fn service(u: f32) -> Scene {
         });
         let active = ease(0.181, 0.208, f) * (1.0 - ease(0.592, 0.63, f));
         let power = active * (0.84 + 0.16 * (TAU * (14.0 * f + kf * 0.33)).sin());
-        s.repairs.push(RepairLink {
-            origin: drone + forward * (length * 0.56),
+        s.beams.push(Beam::repair(
+            drone + forward * (length * 0.56),
             contact,
-            strength: power,
-            phase: kf * 0.31,
-        });
+            power,
+            kf * 0.31,
+        ));
         s.light(contact - forward * 0.26, 1.78, Vec3::new(0.42, 5.9, 8.29) * power);
     }
     let tender = berth

@@ -26,9 +26,9 @@ use crate::gfx::eve_shaders::{
 };
 use crate::gfx::{
     CommonStates, DepthTarget, RenderTarget, compile_hlsl, create_cbuffer, create_d3d11_device,
-    create_ps, create_vs, update_cbuffer,
+    create_dynamic_vbuffer, create_ps, create_vs, update_cbuffer, upload_dynamic_slice,
 };
-use crate::scenes::{Actor, Scene};
+use crate::scenes::{Actor, MAX_LOCAL_LIGHTS, Scene};
 
 const AUX_HLSL: &str = include_str!("shaders.hlsl");
 
@@ -57,7 +57,17 @@ struct CameraData {
     size: [f32; 4],
     lens: [f32; 4],
     solar_uv: [f32; 4],
-    lights: [[f32; 4]; 8],
+    lights: [[f32; 4]; MAX_LOCAL_LIGHTS * 2],
+}
+
+const MAX_FX_INSTANCES: usize = 512;
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct FxInstance {
+    a: [f32; 4],
+    b: [f32; 4],
+    c: [f32; 4],
 }
 
 #[repr(C)]
@@ -122,8 +132,12 @@ pub struct Studio {
     ps_lamp: ID3D11PixelShader,
     vs_trail: ID3D11VertexShader,
     ps_exhaust: ID3D11PixelShader,
-    vs_repair: ID3D11VertexShader,
-    ps_repair: ID3D11PixelShader,
+    vs_beam: ID3D11VertexShader,
+    ps_beam: ID3D11PixelShader,
+    vs_tracer: ID3D11VertexShader,
+    ps_tracer: ID3D11PixelShader,
+    vs_burst: ID3D11VertexShader,
+    ps_burst: ID3D11PixelShader,
     vs_panel: ID3D11VertexShader,
     ps_hologram: ID3D11PixelShader,
     vs_child_fx: ID3D11VertexShader,
@@ -143,7 +157,8 @@ pub struct Studio {
     layout_trail: ID3D11InputLayout,
     layout_panel: ID3D11InputLayout,
 
-    // Dynamic constant buffers
+    // Dynamic constant buffers & shared FX instance VB
+    vb_fx: ID3D11Buffer,
     cb_camera: ID3D11Buffer,
     cb_object: ID3D11Buffer,
     cb_effects: ID3D11Buffer,
@@ -177,8 +192,12 @@ impl Studio {
         let bc_lamp_p = compile_hlsl(AUX_HLSL, "LampPs", "ps_5_0")?;
         let bc_trail_v = compile_hlsl(AUX_HLSL, "TrailVs", "vs_5_0")?;
         let bc_exh_p = compile_hlsl(AUX_HLSL, "ExhaustPs", "ps_5_0")?;
-        let bc_rep_v = compile_hlsl(AUX_HLSL, "RepairVs", "vs_5_0")?;
-        let bc_rep_p = compile_hlsl(AUX_HLSL, "RepairPs", "ps_5_0")?;
+        let bc_beam_v = compile_hlsl(AUX_HLSL, "BeamVs", "vs_5_0")?;
+        let bc_beam_p = compile_hlsl(AUX_HLSL, "BeamPs", "ps_5_0")?;
+        let bc_trc_v = compile_hlsl(AUX_HLSL, "TracerVs", "vs_5_0")?;
+        let bc_trc_p = compile_hlsl(AUX_HLSL, "TracerPs", "ps_5_0")?;
+        let bc_bst_v = compile_hlsl(AUX_HLSL, "BurstVs", "vs_5_0")?;
+        let bc_bst_p = compile_hlsl(AUX_HLSL, "BurstPs", "ps_5_0")?;
         let bc_pan_v = compile_hlsl(AUX_HLSL, "PanelVs", "vs_5_0")?;
         let bc_holo_p = compile_hlsl(AUX_HLSL, "HologramPs", "ps_5_0")?;
         let bc_cfx_v = compile_hlsl(AUX_HLSL, "ChildFxVs", "vs_5_0")?;
@@ -213,8 +232,12 @@ impl Studio {
             ps_lamp: create_ps(&device, &bc_lamp_p)?,
             vs_trail: create_vs(&device, &bc_trail_v)?,
             ps_exhaust: create_ps(&device, &bc_exh_p)?,
-            vs_repair: create_vs(&device, &bc_rep_v)?,
-            ps_repair: create_ps(&device, &bc_rep_p)?,
+            vs_beam: create_vs(&device, &bc_beam_v)?,
+            ps_beam: create_ps(&device, &bc_beam_p)?,
+            vs_tracer: create_vs(&device, &bc_trc_v)?,
+            ps_tracer: create_ps(&device, &bc_trc_p)?,
+            vs_burst: create_vs(&device, &bc_bst_v)?,
+            ps_burst: create_ps(&device, &bc_bst_p)?,
             vs_panel: create_vs(&device, &bc_pan_v)?,
             ps_hologram: create_ps(&device, &bc_holo_p)?,
             vs_child_fx: create_vs(&device, &bc_cfx_v)?,
@@ -231,6 +254,7 @@ impl Studio {
             layout_beacon,
             layout_trail,
             layout_panel,
+            vb_fx: create_dynamic_vbuffer::<FxInstance>(&device, MAX_FX_INSTANCES)?,
             cb_camera: create_cbuffer::<CameraData>(&device)?,
             cb_object: create_cbuffer::<ObjectData>(&device)?,
             cb_effects: create_cbuffer::<EffectsData>(&device)?,
@@ -388,8 +412,8 @@ impl Renderer {
         };
         let solar_radius_uv = (scene.disc * proj_unjittered.y_axis.y * 0.5).max(0.002);
 
-        let mut lights_arr = [[0.0f32; 4]; 8];
-        for (idx, l) in scene.lights.iter().take(4).enumerate() {
+        let mut lights_arr = [[0.0f32; 4]; MAX_LOCAL_LIGHTS * 2];
+        for (idx, l) in scene.lights.iter().take(MAX_LOCAL_LIGHTS).enumerate() {
             lights_arr[idx * 2] = [l.position.x, l.position.y, l.position.z, l.range];
             lights_arr[idx * 2 + 1] = [l.radiance.x, l.radiance.y, l.radiance.z, 0.0];
         }
@@ -426,7 +450,7 @@ impl Renderer {
                 scene.fill_axis.x,
                 scene.fill_axis.y,
                 scene.fill_axis.z,
-                scene.lights.len().min(4) as f32,
+                scene.lights.len().min(MAX_LOCAL_LIGHTS) as f32,
             ],
             fog: [scene.mist.x, scene.mist.y, scene.mist.z, scene.density],
             weather: [0.0, 0.0, 0.0, scene.sky_yaw],
@@ -901,8 +925,8 @@ impl Renderer {
                 }
             }
 
-            // 8c. ORE Remote Repair Beams
-            if !scene.repairs.is_empty() {
+            // 8c. Tactical Beams (ORE Repair, Lasers, Disintegrators, Doomsday, Mining, Cyno Pillars)
+            if !scene.beams.is_empty() {
                 if let (Some(wake_vb), Some(wake_ib), Ok(tether), Ok(pulse)) = (
                     wake.vertices.as_ref(),
                     wake.indices.as_ref(),
@@ -910,8 +934,8 @@ impl Renderer {
                     studio.assets.get("pulse"),
                 ) {
                     ctx.IASetInputLayout(&studio.layout_mesh);
-                    ctx.VSSetShader(&studio.vs_repair, None);
-                    ctx.PSSetShader(&studio.ps_repair, None);
+                    ctx.VSSetShader(&studio.vs_beam, None);
+                    ctx.PSSetShader(&studio.ps_beam, None);
                     ctx.PSSetShaderResources(
                         0,
                         Some(&[
@@ -923,18 +947,76 @@ impl Renderer {
                     let offset = 0u32;
                     ctx.IASetVertexBuffers(0, 1, Some(&Some(wake_vb.clone())), Some(&stride), Some(&offset));
                     ctx.IASetIndexBuffer(wake_ib, windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R32_UINT, 0);
-                    for r in &scene.repairs {
+                    for b in &scene.beams {
+                        let mut world = mat4_hlsl(Mat4::IDENTITY);
+                        world[0] = [b.color.x, b.color.y, b.color.z, b.width];
                         let obj = ObjectData {
-                            world: mat4_hlsl(Mat4::IDENTITY),
+                            world,
                             old_world: mat4_hlsl(Mat4::IDENTITY),
                             normal_matrix: mat4_hlsl(Mat4::IDENTITY),
-                            diffuse: [r.origin.x, r.origin.y, r.origin.z, r.phase],
-                            emission: [r.contact.x, r.contact.y, r.contact.z, r.strength],
-                            properties: [0.0; 4],
+                            diffuse: [b.origin.x, b.origin.y, b.origin.z, b.phase],
+                            emission: [b.contact.x, b.contact.y, b.contact.z, b.strength],
+                            properties: [b.pulse_speed, (b.style as u32) as f32, 0.0, 0.0],
                         };
                         update_cbuffer(ctx, &studio.cb_object, &obj);
                         ctx.DrawIndexed(wake.index_count, 0, 0);
                     }
+                }
+            }
+
+            // 8c2 & 8c3. Instanced Projectile Tracers & Shield/Explosion/Cyno Burst Sprites
+            if !scene.tracers.is_empty() || !scene.bursts.is_empty() {
+                let mut fx_buf: Vec<FxInstance> = Vec::with_capacity(
+                    (scene.tracers.len() + scene.bursts.len()).min(MAX_FX_INSTANCES),
+                );
+                for t in &scene.tracers {
+                    if fx_buf.len() >= MAX_FX_INSTANCES {
+                        break;
+                    }
+                    fx_buf.push(FxInstance {
+                        a: [t.head.x, t.head.y, t.head.z, t.width],
+                        b: [t.tail.x, t.tail.y, t.tail.z, (t.style as u32) as f32],
+                        c: [t.color.x, t.color.y, t.color.z, t.intensity],
+                    });
+                }
+                let nt = fx_buf.len() as u32;
+                for b in &scene.bursts {
+                    if fx_buf.len() >= MAX_FX_INSTANCES {
+                        break;
+                    }
+                    fx_buf.push(FxInstance {
+                        a: [b.position.x, b.position.y, b.position.z, b.radius],
+                        b: [b.color.x, b.color.y, b.color.z, b.intensity],
+                        c: [b.phase, (b.style as u32) as f32, 0.0, 0.0],
+                    });
+                }
+                let nb = (fx_buf.len() as u32).saturating_sub(nt);
+                upload_dynamic_slice(ctx, &studio.vb_fx, &fx_buf);
+
+                let fx_stride = size_of::<FxInstance>() as u32;
+                let fx_offset = 0u32;
+                ctx.IASetInputLayout(&studio.layout_beacon);
+                ctx.IASetVertexBuffers(0, 1, Some(&Some(studio.vb_fx.clone())), Some(&fx_stride), Some(&fx_offset));
+
+                if nt > 0 {
+                    ctx.VSSetShader(&studio.vs_tracer, None);
+                    ctx.PSSetShader(&studio.ps_tracer, None);
+                    ctx.PSSetShaderResources(0, Some(&[Some(exhaust.textures[0].clone())]));
+                    ctx.DrawInstanced(6, nt, 0, 0);
+                }
+                if nb > 0 {
+                    ctx.VSSetShader(&studio.vs_burst, None);
+                    ctx.PSSetShader(&studio.ps_burst, None);
+                    ctx.PSSetShaderResources(
+                        0,
+                        Some(&[
+                            Some(lamp.textures[0].clone()),
+                            Some(lens_tex.textures[0].clone()),
+                            Some(starburst.textures[0].clone()),
+                            Some(streak_tex.textures[0].clone()),
+                        ]),
+                    );
+                    ctx.DrawInstanced(6, nb, 0, nt);
                 }
             }
 

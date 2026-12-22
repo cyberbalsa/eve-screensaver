@@ -4,7 +4,7 @@ EVE Screensaver is a self-contained Rust + Direct3D 11 application organized int
 
 - `src/eve/`: Pure-Rust readers for EVE Online's on-disk asset formats.
 - `src/gfx/`: Direct3D 11 device, shader loader, asset cache, and HDR multi-pass renderer.
-- `src/scenes/`: 24 EVE Online scenes and station traffic choreography.
+- `src/scenes/`: 54 EVE Online scenes (`shots.rs`, `battles_fleet.rs`, `battles_ops.rs`, `spectacles.rs`) and station/fighter traffic choreography (`traffic.rs`).
 - `src/win/` and `src/settings.rs`: Windows screensaver host (`/s`, `/p`, `/c`), multi-monitor management, Win32 Settings dialog, and JSON configuration persistence.
 
 ## EVE Online runtime asset loading (`src/eve/`)
@@ -43,41 +43,48 @@ EVE Screensaver never extracts or redistributes EVE files. At startup, `EveInsta
 3. **Shadow PCF + SSAO**: Percentage-closer shadow filtering and screen-space ambient occlusion.
 4. **EVE PBR geometry pass**: Draws all opaque and instanced ship/station sections using EVE's `.sm_hi` shaders into an HDR `R16G16B16A16_FLOAT` buffer.
 5. **Background, starfield, and planets**: Renders region nebula cubemaps (`*_cube.dds`), procedural starfield, solar disc with corona and anamorphic blue streak, and lit planets/moons with atmospheric scattering and city/moonbase lights.
-6. **Transparent, emissive, and Carbon FX pass**: Hull decals, translucent shields (such as Jita's `HangarShield`), holographic `planeSets`, child FX, blinking beacons, engine boosters, warp/engine trails, and ORE repair beams.
+6. **Transparent, emissive, and Carbon FX pass**: Hull decals, translucent shields (such as Jita's `HangarShield`), holographic `planeSets`, child FX, blinking nav lights, engine boosters, warp/engine trails, tactical beams (ORE repair, tachyon lasers, Triglavian disintegrators, Titan Doomsday lances, mining lasers, cynosural pillars), instanced projectile tracers (railguns, artillery, blasters, curved missiles), and additive impact/explosion/cyno burst sprites (with up to 12 simultaneous local lights).
 7. **Volumetric light shafts**: Screen-space radial occlusion pass anchored on the sun.
 8. **Temporal anti-aliasing (TAA)**: Catmull-Rom history resampling with neighborhood variance clamping and velocity reprojection.
 9. **Bloom and tonemapping**: 6-level downsample/upsample bloom pyramid followed by CCP's Uncharted 2 filmic tonemapping curve (`A=0.125, B=0.25, C=0.10, D=0.15, E=0.021, F=0.30`), subtle vignette, and sRGB output to the DXGI flip-discard swap chain.
 
 ## Scenes (`src/scenes/`)
 
-All 24 scenes live in `src/scenes/shots.rs`, paired with cubic Bezier station traffic lanes in `src/scenes/traffic.rs`:
+All 54 scenes are registered in `src/scenes/shots.rs` (with scenes `24..53` organized across `battles_fleet.rs`, `battles_ops.rs`, and `spectacles.rs`), paired with cubic Bezier station and fighter lanes in `src/scenes/traffic.rs`:
 
 | # | Scene | Region / Subject |
 |---|---|---|
-| 00 | Golden hour | Amarr space (Abaddon) |
-| 01 | Bastion | Amarr station |
-| 02 | Solar tide | The inner system (Stratios & Asteros) |
-| 03 | Burning sky | Caldari patrol |
-| 04 | Undercurrent | Gallente patrol |
-| 05 | Night watch | Minmatar patrol |
-| 06 | Red shift | The outer system |
-| 07 | Trade winds | Jita IV - Moon 4 |
-| 08 | Sanctuary | Upwell Keepstar |
-| 09 | Apotheosis | Amarr (Avatar) |
-| 10 | Silent running | The Forge (Leviathan) |
-| 11 | Survey | Sisters of EVE (Stratios) |
-| 12 | Lagrange | Gallente space (Nyx) |
-| 13 | The long dark | Angel Cartel (Machariel) |
-| 14 | Convergence | Pochven (Triglavian) |
-| 15 | Ember sea | Minmatar space (Ragnarok) |
-| 16 | Moon four | Jita IV - Caldari Navy |
-| 17 | Two towers | Upwell Keepstar |
-| 18 | Departure window | Jita IV - Main undock |
-| 19 | In formation | Keepstar - Flight deck |
-| 20 | Convoy | Jita IV - Charon departure |
-| 21 | Final approach | Upwell Keepstar - Inbound |
-| 22 | The yards | Caldari construction yard |
-| 23 | Service call | Obelisk - ORE drones |
+| 00–23 | Original 24 scenes | Amarr, Caldari, Gallente, Minmatar, Jita IV-4, Keepstar, Titans, Pochven, ORE Service Call |
+| 24 | Judgment Day | Bleak Lands - Amarr vs Minmatar capital broadside |
+| 25 | Shattered Throne | B-R5RB - Avatar Titan Doomsday vs Leviathan |
+| 26 | Dreadbomb | Delve - Dreadnought drop on Keepstar & Nyx |
+| 27 | Railgun Alley | Black Rise - Caldari railguns vs Gallente blasters |
+| 28 | Triangle of Fire | Pochven - Triglavian disintegrator ambush |
+| 29 | Swarming Skies | Fountain - Nyx vs Hel supercarrier fighter clash |
+| 30 | Bastion Stand | Molden Heath - Marauder Bastion vs Angel Cartel |
+| 31 | Gate Camp | Rancer - Lowsec stargate ambush |
+| 32 | Blood Harvest | Delve - Blood Raider Bhaalgorn & Ashimmu raid |
+| 33 | Incursion | Domain - Sansha Nightmare tachyon incursion |
+| 34 | Echoes of Anoikis | J-Space - Sisters of EVE vs Sleepers & Drifters |
+| 35 | Missile Storm | Venal - Guristas Rattlesnake & Gila missile ambush |
+| 36 | Retribution | Uedama - CONCORD Marshal response to freighter gank |
+| 37 | Broadside | Syndicate - Serpentis Vindicator vs Mordu Barghest |
+| 38 | Cynosural | Nullsec - Erebus Titan bridge cynosural jump-in |
+| 39 | Moon Fracture | Metropolis - Rorqual & Hulk asteroid belt mining |
+| 40 | Stargate Transit | The Forge - Caldari jump gate traffic |
+| 41 | Fortizar Foundry | Perimeter - Upwell Fortizar & Tatara shipyard |
+| 42 | The Glass Spire | Amarr Prime - Avatar & Aeon cathedral honor guard |
+| 43 | Iron Fleet | Lonetrek - Caldari Navy Leviathan & Wyvern review |
+| 44 | Vertical Rust | Heimatar - Minmatar Naglfar over lava world |
+| 45 | Emerald Tide | Essence - Gallente Erebus & Nyx over ocean world |
+| 46 | Ring Skimmer | Placid - Sisters of EVE Nestor & Stratios over gas giant |
+| 47 | Thera Rift | Thera - Wormhole singularity anomaly |
+| 48 | Night Market | Jita IV - Eclipse-side nocturnal flyby |
+| 49 | Skyward Shield | Genesis - Wyvern & Astrahus bastion patrol |
+| 50 | Legion Patrol | Pure Blind - Mordu's Legion Barghest echelon |
+| 51 | Drydock Overhaul | Sinq Laison - Moros capital drydock repair |
+| 52 | Silent Convoy | Aridia - Amarr Providence red-dwarf convoy |
+| 53 | Pochven Pilgrimage | Krai Perun - Zirnitra dreadnought & crimson conduit |
 
 ## Multi-monitor Windows host (`src/win/`)
 

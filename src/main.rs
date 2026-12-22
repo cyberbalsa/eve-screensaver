@@ -13,7 +13,9 @@ use std::sync::Arc;
 use eve::EveInstall;
 use gfx::renderer::{Renderer, Studio};
 use scenes::shots::SHOTS;
-use settings::{PLAYLIST_STATION_TRAFFIC, Settings, resolve_eve_cache_root};
+use settings::{
+    PLAYLIST_FLEET_BATTLES, PLAYLIST_STATION_TRAFFIC, Settings, resolve_eve_cache_root,
+};
 use win::config_ui::show_settings_dialog;
 use win::{RunMode, show_error_box};
 
@@ -63,17 +65,33 @@ fn main() {
 
 fn dispatch(args: &[String]) -> Result<()> {
     if args.iter().any(|a| a == "--help" || a == "-h") {
+        let mut hulls = std::collections::HashSet::new();
+        for shot in SHOTS {
+            let scene = (shot.build)(0.35);
+            for actor in &scene.actors {
+                if eve::sof::lookup_hull_spec(actor.mesh).is_some() {
+                    hulls.insert(actor.mesh);
+                }
+            }
+        }
         println!(
-            "EVE Screensaver — DirectX 11 PBR Screen Saver\n\
+            "EVE Screensaver — DirectX 11 PBR Screen Saver ({} scenes)\n\
              Usage:\n\
                /s                           Run fullscreen screensaver on all monitors\n\
                /c                           Open Settings dialog (choose EVE install folder & scenes)\n\
                /p <hwnd>                    Run embedded preview inside Windows Screen Saver Properties\n\
                --play [--shot N]            Run interactive windowed preview (Left/Right/Space/Esc)\n\
-               --traffic                    Preview the 10-scene Station Traffic playlist\n\
+               --traffic                    Preview the {}-scene Station Traffic playlist\n\
+               --battles                    Preview the {}-scene Fleet Battles playlist\n\
                --capture <idx> <u> <out>    Render scene <idx> at progress <u> (0..1) to PNG\n\
-               --test-all-hulls             Verify all 28 EVE SOF hulls & 24 scenes load from EVE install\n\
-               --list-scenes                List all 24 EVE Online scenes"
+               --test-all-hulls             Verify all {} EVE SOF hulls & {} scenes load from EVE install\n\
+               --list-scenes                List all {} EVE Online scenes",
+            SHOTS.len(),
+            PLAYLIST_STATION_TRAFFIC.len(),
+            PLAYLIST_FLEET_BATTLES.len(),
+            hulls.len(),
+            SHOTS.len(),
+            SHOTS.len()
         );
         return Ok(());
     }
@@ -125,6 +143,14 @@ fn dispatch(args: &[String]) -> Result<()> {
             &settings,
             RunMode::Windowed,
             Some(PLAYLIST_STATION_TRAFFIC.to_vec()),
+        );
+    }
+
+    if args.iter().any(|a| a.eq_ignore_ascii_case("--battles")) {
+        return win::run(
+            &settings,
+            RunMode::Windowed,
+            Some(PLAYLIST_FLEET_BATTLES.to_vec()),
         );
     }
 

@@ -1,4 +1,7 @@
+pub mod battles_fleet;
+pub mod battles_ops;
 pub mod shots;
+pub mod spectacles;
 pub mod traffic;
 
 use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
@@ -71,12 +74,81 @@ pub struct Actor {
     pub bend: Vec3,
 }
 
+pub const MAX_LOCAL_LIGHTS: usize = 12;
+
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BeamStyle {
+    Repair = 0,
+    Laser = 1,
+    Disintegrator = 2,
+    Doomsday = 3,
+    Mining = 4,
+    WarpPillar = 5,
+}
+
 #[derive(Clone, Copy, Debug)]
-pub struct RepairLink {
+pub struct Beam {
     pub origin: Vec3,
     pub contact: Vec3,
+    pub color: Vec3,
     pub strength: f32,
+    pub width: f32,
+    pub pulse_speed: f32,
     pub phase: f32,
+    pub style: BeamStyle,
+}
+
+impl Beam {
+    pub fn repair(origin: Vec3, contact: Vec3, strength: f32, phase: f32) -> Self {
+        Self {
+            origin,
+            contact,
+            color: Vec3::ONE,
+            strength,
+            width: 0.094,
+            pulse_speed: 0.48,
+            phase,
+            style: BeamStyle::Repair,
+        }
+    }
+}
+
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TracerStyle {
+    Ballistic = 0,
+    Plasma = 1,
+    Missile = 2,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Tracer {
+    pub head: Vec3,
+    pub tail: Vec3,
+    pub color: Vec3,
+    pub width: f32,
+    pub intensity: f32,
+    pub style: TracerStyle,
+}
+
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BurstStyle {
+    ShieldHit = 0,
+    Explosion = 1,
+    CynoFlare = 2,
+    MuzzleFlash = 3,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Burst {
+    pub position: Vec3,
+    pub radius: f32,
+    pub color: Vec3,
+    pub intensity: f32,
+    pub phase: f32,
+    pub style: BurstStyle,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -112,7 +184,9 @@ pub struct Scene {
     pub air: Vec3,
     pub actors: Vec<Actor>,
     pub lights: Vec<LocalLight>,
-    pub repairs: Vec<RepairLink>,
+    pub beams: Vec<Beam>,
+    pub tracers: Vec<Tracer>,
+    pub bursts: Vec<Burst>,
 }
 
 impl Default for Scene {
@@ -142,8 +216,10 @@ impl Default for Scene {
             limb: Vec4::ZERO,
             air: Vec3::ZERO,
             actors: Vec::with_capacity(64),
-            lights: Vec::with_capacity(4),
-            repairs: Vec::with_capacity(3),
+            lights: Vec::with_capacity(MAX_LOCAL_LIGHTS),
+            beams: Vec::with_capacity(8),
+            tracers: Vec::new(),
+            bursts: Vec::new(),
         }
     }
 }
@@ -208,12 +284,96 @@ impl Scene {
     }
 
     pub fn light(&mut self, position: Vec3, range: f32, radiance: Vec3) {
-        if self.lights.len() < 4 {
+        if self.lights.len() < MAX_LOCAL_LIGHTS {
             self.lights.push(LocalLight {
                 position,
                 range,
                 radiance,
             });
+        }
+    }
+
+    pub fn beam(
+        &mut self,
+        origin: Vec3,
+        contact: Vec3,
+        color: Vec3,
+        strength: f32,
+        width: f32,
+        pulse_speed: f32,
+        phase: f32,
+        style: BeamStyle,
+    ) {
+        if strength > 0.001 {
+            self.beams.push(Beam {
+                origin,
+                contact,
+                color,
+                strength,
+                width,
+                pulse_speed,
+                phase,
+                style,
+            });
+        }
+    }
+
+    pub fn tracer(
+        &mut self,
+        head: Vec3,
+        tail: Vec3,
+        color: Vec3,
+        width: f32,
+        intensity: f32,
+        style: TracerStyle,
+    ) {
+        if intensity > 0.001 && (head - tail).length_squared() > 1e-4 {
+            self.tracers.push(Tracer {
+                head,
+                tail,
+                color,
+                width,
+                intensity,
+                style,
+            });
+        }
+    }
+
+    pub fn burst(
+        &mut self,
+        position: Vec3,
+        radius: f32,
+        color: Vec3,
+        intensity: f32,
+        phase: f32,
+        style: BurstStyle,
+    ) {
+        if intensity > 0.001 && radius > 0.001 {
+            self.bursts.push(Burst {
+                position,
+                radius,
+                color,
+                intensity,
+                phase,
+                style,
+            });
+        }
+    }
+
+    pub fn burst_with_light(
+        &mut self,
+        position: Vec3,
+        radius: f32,
+        color: Vec3,
+        intensity: f32,
+        phase: f32,
+        style: BurstStyle,
+        light_range: f32,
+        light_scale: f32,
+    ) {
+        self.burst(position, radius, color, intensity, phase, style);
+        if intensity > 0.01 && light_range > 0.1 {
+            self.light(position, light_range, color * (intensity * light_scale));
         }
     }
 
@@ -272,13 +432,16 @@ impl Scene {
         ] {
             set.insert(fixed.to_string());
         }
-        if !self.repairs.is_empty() {
+        if !self.beams.is_empty() {
             set.insert("tether".to_string());
             set.insert("pulse".to_string());
         }
         for a in &self.actors {
             set.insert(a.mesh.to_string());
-            if matches!(a.mesh, "jita" | "keepstar" | "port1" | "port9" | "as7") {
+            if matches!(
+                a.mesh,
+                "jita" | "keepstar" | "fortizar" | "astrahus" | "tatara" | "athanor" | "port1" | "port9" | "as7"
+            ) {
                 set.insert("projection".to_string());
             }
             if let Some(surf) = a.surface {

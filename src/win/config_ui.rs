@@ -19,7 +19,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL, CBN_SELCHANGE, CBS_DROPDOWNLIST, CS_HREDRAW,
     CS_VREDRAW, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, ES_AUTOHSCROLL,
     GetMessageW, GetWindowTextLengthW, GetWindowTextW, IDC_ARROW, LB_ADDSTRING, LB_GETSEL,
-    LB_SETSEL, LBN_SELCHANGE, LBS_MULTIPLESEL, LBS_NOTIFY, LoadCursorW, MSG, PostQuitMessage,
+    LB_SETSEL, LB_SETTOPINDEX, LBN_SELCHANGE, LBS_MULTIPLESEL, LBS_NOTIFY, LoadCursorW, MSG,
+    PostQuitMessage,
     RegisterClassW, SW_SHOW, SendMessageW, SetWindowTextW, ShowWindow, TranslateMessage,
     WM_CLOSE, WM_COMMAND, WM_DESTROY, WM_SETFONT, WNDCLASSW, WS_BORDER, WS_CAPTION, WS_CHILD,
     WS_EX_CLIENTEDGE, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
@@ -29,8 +30,8 @@ use windows::core::{PCWSTR, w};
 use crate::eve::EveInstall;
 use crate::scenes::shots::SHOTS;
 use crate::settings::{
-    DURATIONS, PLAYLIST_NAMES, QUALITY_NAMES, RATES, Settings, detect_eve_install,
-    playlist_collection, resolve_eve_cache_root,
+    DURATIONS, PLAYLIST_CUSTOM_INDEX, PLAYLIST_NAMES, QUALITY_NAMES, RATES, Settings,
+    detect_eve_install, playlist_collection, resolve_eve_cache_root,
 };
 use crate::win::{RunMode, enable_dpi_awareness, run, show_error_box};
 
@@ -152,7 +153,7 @@ fn update_status_label(st: &DialogState) {
 fn sync_listbox_from_collection(st: &DialogState, collection: usize) {
     unsafe {
         SendMessageW(st.h_scenes_lb, LB_SETSEL, WPARAM(0), LPARAM(-1));
-        let active: Vec<usize> = if collection == 3 {
+        let active: Vec<usize> = if collection == PLAYLIST_CUSTOM_INDEX {
             st.settings
                 .selected
                 .clone()
@@ -160,10 +161,18 @@ fn sync_listbox_from_collection(st: &DialogState, collection: usize) {
         } else {
             playlist_collection(collection).to_vec()
         };
+        let mut first_selected: Option<usize> = None;
         for idx in active {
             if idx < SHOTS.len() {
                 SendMessageW(st.h_scenes_lb, LB_SETSEL, WPARAM(1), LPARAM(idx as isize));
+                first_selected = Some(match first_selected {
+                    Some(cur) => cur.min(idx),
+                    None => idx,
+                });
             }
+        }
+        if let Some(top) = first_selected {
+            SendMessageW(st.h_scenes_lb, LB_SETTOPINDEX, WPARAM(top), LPARAM(0));
         }
     }
 }
@@ -173,7 +182,7 @@ fn collect_settings_from_ui(st: &DialogState) -> Settings {
     s.eve_path = get_edit_text(st.h_eve_edit).trim().to_string();
     unsafe {
         let pl = SendMessageW(st.h_playlist_cb, CB_GETCURSEL, WPARAM(0), LPARAM(0)).0 as usize;
-        s.collection = pl.min(3);
+        s.collection = pl.min(PLAYLIST_CUSTOM_INDEX);
         let dur_idx = SendMessageW(st.h_duration_cb, CB_GETCURSEL, WPARAM(0), LPARAM(0)).0 as usize;
         s.length = DURATIONS.get(dur_idx).copied().unwrap_or(40);
         let rate_idx = SendMessageW(st.h_rate_cb, CB_GETCURSEL, WPARAM(0), LPARAM(0)).0 as usize;
@@ -183,7 +192,7 @@ fn collect_settings_from_ui(st: &DialogState) -> Settings {
         s.shuffle = SendMessageW(st.h_shuffle_chk, BM_GETCHECK, WPARAM(0), LPARAM(0)).0 != 0;
         s.independent = SendMessageW(st.h_indep_chk, BM_GETCHECK, WPARAM(0), LPARAM(0)).0 != 0;
 
-        if s.collection == 3 {
+        if s.collection == PLAYLIST_CUSTOM_INDEX {
             let mut sel = Vec::new();
             for i in 0..SHOTS.len() {
                 if SendMessageW(st.h_scenes_lb, LB_GETSEL, WPARAM(i), LPARAM(0)).0 > 0 {
@@ -191,6 +200,8 @@ fn collect_settings_from_ui(st: &DialogState) -> Settings {
                 }
             }
             s.selected = if sel.is_empty() { None } else { Some(sel) };
+        } else {
+            s.selected = None;
         }
     }
     s.validate()
@@ -235,7 +246,12 @@ unsafe extern "system" fn cfg_wnd_proc(
                     }
                     (ID_SCENES_LB, LBN_SELCHANGE) => {
                         unsafe {
-                            SendMessageW(st.h_playlist_cb, CB_SETCURSEL, WPARAM(3), LPARAM(0));
+                            SendMessageW(
+                                st.h_playlist_cb,
+                                CB_SETCURSEL,
+                                WPARAM(PLAYLIST_CUSTOM_INDEX),
+                                LPARAM(0),
+                            );
                         }
                     }
                     (ID_PREVIEW_BTN, BN_CLICKED) => {
@@ -338,7 +354,7 @@ pub fn show_settings_dialog() -> Result<()> {
             240,
             140,
             600,
-            570,
+            640,
             None,
             None,
             hinst,
@@ -387,14 +403,18 @@ pub fn show_settings_dialog() -> Result<()> {
 
     // Playlist & Scenes
     make_ctrl(w!("STATIC"), "Playlist:", Default::default(), Default::default(), 16, 102, 80, 20, 0, font_bold)?;
-    let h_playlist_cb = make_ctrl(w!("COMBOBOX"), "", WS_TABSTOP | WS_VSCROLL | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(CBS_DROPDOWNLIST as u32), Default::default(), 100, 99, 220, 160, ID_PLAYLIST_CB, font_regular)?;
+    let h_playlist_cb = make_ctrl(w!("COMBOBOX"), "", WS_TABSTOP | WS_VSCROLL | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(CBS_DROPDOWNLIST as u32), Default::default(), 100, 99, 220, 185, ID_PLAYLIST_CB, font_regular)?;
     for name in PLAYLIST_NAMES {
         let wn = wide(name);
         unsafe { SendMessageW(h_playlist_cb, CB_ADDSTRING, WPARAM(0), LPARAM(wn.as_ptr() as isize)); }
     }
     unsafe { SendMessageW(h_playlist_cb, CB_SETCURSEL, WPARAM(initial.collection), LPARAM(0)); }
 
-    make_ctrl(w!("STATIC"), "EVE Online Scenes (24 total — click scenes to customize):", Default::default(), Default::default(), 16, 134, 420, 20, 0, font_regular)?;
+    let scenes_lbl = format!(
+        "EVE Online Scenes ({} total — scroll & click scenes to customize):",
+        SHOTS.len()
+    );
+    make_ctrl(w!("STATIC"), &scenes_lbl, Default::default(), Default::default(), 16, 134, 558, 20, 0, font_regular)?;
     let h_scenes_lb = make_ctrl(
         w!("LISTBOX"),
         "",
@@ -403,7 +423,7 @@ pub fn show_settings_dialog() -> Result<()> {
         16,
         156,
         558,
-        196,
+        266,
         ID_SCENES_LB,
         font_regular,
     )?;
@@ -413,8 +433,8 @@ pub fn show_settings_dialog() -> Result<()> {
     }
 
     // Playback controls row
-    make_ctrl(w!("STATIC"), "Scene length:", Default::default(), Default::default(), 16, 368, 92, 20, 0, font_regular)?;
-    let h_duration_cb = make_ctrl(w!("COMBOBOX"), "", WS_TABSTOP | WS_VSCROLL | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(CBS_DROPDOWNLIST as u32), Default::default(), 110, 365, 90, 140, ID_DURATION_CB, font_regular)?;
+    make_ctrl(w!("STATIC"), "Scene length:", Default::default(), Default::default(), 16, 438, 92, 20, 0, font_regular)?;
+    let h_duration_cb = make_ctrl(w!("COMBOBOX"), "", WS_TABSTOP | WS_VSCROLL | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(CBS_DROPDOWNLIST as u32), Default::default(), 110, 435, 90, 140, ID_DURATION_CB, font_regular)?;
     for d in DURATIONS {
         let ws = wide(&format!("{d}s"));
         unsafe { SendMessageW(h_duration_cb, CB_ADDSTRING, WPARAM(0), LPARAM(ws.as_ptr() as isize)); }
@@ -422,8 +442,8 @@ pub fn show_settings_dialog() -> Result<()> {
     let dur_sel = DURATIONS.iter().position(|&d| d == initial.length).unwrap_or(1);
     unsafe { SendMessageW(h_duration_cb, CB_SETCURSEL, WPARAM(dur_sel), LPARAM(0)); }
 
-    make_ctrl(w!("STATIC"), "Frame rate:", Default::default(), Default::default(), 218, 368, 80, 20, 0, font_regular)?;
-    let h_rate_cb = make_ctrl(w!("COMBOBOX"), "", WS_TABSTOP | WS_VSCROLL | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(CBS_DROPDOWNLIST as u32), Default::default(), 296, 365, 118, 160, ID_RATE_CB, font_regular)?;
+    make_ctrl(w!("STATIC"), "Frame rate:", Default::default(), Default::default(), 218, 438, 80, 20, 0, font_regular)?;
+    let h_rate_cb = make_ctrl(w!("COMBOBOX"), "", WS_TABSTOP | WS_VSCROLL | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(CBS_DROPDOWNLIST as u32), Default::default(), 296, 435, 118, 160, ID_RATE_CB, font_regular)?;
     for r in RATES {
         let ws = wide(&if r == 0 { "Display refresh".to_string() } else { format!("{r} FPS") });
         unsafe { SendMessageW(h_rate_cb, CB_ADDSTRING, WPARAM(0), LPARAM(ws.as_ptr() as isize)); }
@@ -431,25 +451,25 @@ pub fn show_settings_dialog() -> Result<()> {
     let rate_sel = RATES.iter().position(|&r| r == initial.rate).unwrap_or(2);
     unsafe { SendMessageW(h_rate_cb, CB_SETCURSEL, WPARAM(rate_sel), LPARAM(0)); }
 
-    make_ctrl(w!("STATIC"), "Quality:", Default::default(), Default::default(), 16, 404, 92, 20, 0, font_regular)?;
-    let h_quality_cb = make_ctrl(w!("COMBOBOX"), "", WS_TABSTOP | WS_VSCROLL | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(CBS_DROPDOWNLIST as u32), Default::default(), 110, 401, 150, 140, ID_QUALITY_CB, font_regular)?;
+    make_ctrl(w!("STATIC"), "Quality:", Default::default(), Default::default(), 16, 474, 92, 20, 0, font_regular)?;
+    let h_quality_cb = make_ctrl(w!("COMBOBOX"), "", WS_TABSTOP | WS_VSCROLL | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(CBS_DROPDOWNLIST as u32), Default::default(), 110, 471, 150, 140, ID_QUALITY_CB, font_regular)?;
     for q in QUALITY_NAMES {
         let ws = wide(q);
         unsafe { SendMessageW(h_quality_cb, CB_ADDSTRING, WPARAM(0), LPARAM(ws.as_ptr() as isize)); }
     }
     unsafe { SendMessageW(h_quality_cb, CB_SETCURSEL, WPARAM(initial.quality), LPARAM(0)); }
 
-    let h_shuffle_chk = make_ctrl(w!("BUTTON"), "Shuffle scene order", WS_TABSTOP | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(BS_AUTOCHECKBOX as u32), Default::default(), 16, 442, 220, 22, ID_SHUFFLE_CHK, font_regular)?;
-    let h_indep_chk = make_ctrl(w!("BUTTON"), "Different scene on each monitor", WS_TABSTOP | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(BS_AUTOCHECKBOX as u32), Default::default(), 260, 442, 260, 22, ID_INDEP_CHK, font_regular)?;
+    let h_shuffle_chk = make_ctrl(w!("BUTTON"), "Shuffle scene order", WS_TABSTOP | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(BS_AUTOCHECKBOX as u32), Default::default(), 16, 512, 220, 22, ID_SHUFFLE_CHK, font_regular)?;
+    let h_indep_chk = make_ctrl(w!("BUTTON"), "Different scene on each monitor", WS_TABSTOP | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(BS_AUTOCHECKBOX as u32), Default::default(), 260, 512, 260, 22, ID_INDEP_CHK, font_regular)?;
     unsafe {
         SendMessageW(h_shuffle_chk, BM_SETCHECK, WPARAM(usize::from(initial.shuffle)), LPARAM(0));
         SendMessageW(h_indep_chk, BM_SETCHECK, WPARAM(usize::from(initial.independent)), LPARAM(0));
     }
 
     // Bottom buttons
-    make_ctrl(w!("BUTTON"), "Preview", WS_TABSTOP | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(BS_PUSHBUTTON as u32), Default::default(), 16, 486, 100, 30, ID_PREVIEW_BTN, font_regular)?;
-    make_ctrl(w!("BUTTON"), "Save", WS_TABSTOP | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(BS_DEFPUSHBUTTON as u32), Default::default(), 374, 486, 95, 30, ID_SAVE_BTN, font_bold)?;
-    make_ctrl(w!("BUTTON"), "Cancel", WS_TABSTOP | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(BS_PUSHBUTTON as u32), Default::default(), 479, 486, 95, 30, ID_CANCEL_BTN, font_regular)?;
+    make_ctrl(w!("BUTTON"), "Preview", WS_TABSTOP | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(BS_PUSHBUTTON as u32), Default::default(), 16, 556, 100, 30, ID_PREVIEW_BTN, font_regular)?;
+    make_ctrl(w!("BUTTON"), "Save", WS_TABSTOP | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(BS_DEFPUSHBUTTON as u32), Default::default(), 374, 556, 95, 30, ID_SAVE_BTN, font_bold)?;
+    make_ctrl(w!("BUTTON"), "Cancel", WS_TABSTOP | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(BS_PUSHBUTTON as u32), Default::default(), 479, 556, 95, 30, ID_CANCEL_BTN, font_regular)?;
 
     {
         let st = DialogState {

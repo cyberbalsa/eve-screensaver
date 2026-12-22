@@ -1,6 +1,6 @@
 # EVE Screensaver
 
-EVE Screensaver is a Windows screensaver written in Rust and Direct3D 11 that renders 24 EVE Online scenes directly from a local EVE Online installation. It parses CCP's `.black` Space Object Factory files, Granny2 `.gr2` meshes, `.dds` textures and cubemaps, and EVE's own compiled `.sm_hi` DirectX 11 PBR shaders at runtime.
+EVE Screensaver is a Windows screensaver written in Rust and Direct3D 11 that renders 54 EVE Online scenes directly from a local EVE Online installation. It parses CCP's `.black` Space Object Factory files, Granny2 `.gr2` meshes, `.dds` textures and cubemaps, and EVE's own compiled `.sm_hi` DirectX 11 PBR shaders at runtime.
 
 No EVE Online files are stored in this repository or bundled in `EveScreensaver.scr`. Every ship, station, planet, nebula cubemap, and shader is read on demand from your EVE Online SharedCache directory.
 
@@ -11,6 +11,14 @@ No EVE Online files are stored in this repository or bundled in `EveScreensaver.
 | Jita IV Moon 4 | Upwell Keepstar |
 |---|---|
 | ![Jita IV Moon 4](docs/screenshots/jita-moon4.png) | ![Upwell Keepstar](docs/screenshots/keepstar.png) |
+
+| Shattered Throne (Titan Doomsday) | Dreadbomb (Keepstar Siege) |
+|---|---|
+| ![Shattered Throne Titan Doomsday](docs/screenshots/shattered-throne.png) | ![Dreadbomb Keepstar Siege](docs/screenshots/dreadbomb.png) |
+
+| Moon Fracture (Rorqual Mining Belt) | Pochven Pilgrimage (Zirnitra Conduit) |
+|---|---|
+| ![Moon Fracture Rorqual Mining Belt](docs/screenshots/moon-fracture.png) | ![Pochven Pilgrimage Zirnitra Conduit](docs/screenshots/pochven-pilgrimage.png) |
 
 | Amarr Abaddon | Gallente cruiser patrol |
 |---|---|
@@ -36,11 +44,11 @@ Settings are stored in `%LOCALAPPDATA%\EveScreensaver\settings.json`.
 
 ## Features and configuration
 
-EVE Screensaver ships with 24 scenes grouped into three playlists (New Eden with all 24 scenes, Station traffic with 10 docking and yard scenes, and Capital & Fleet with 14 titan, supercarrier, and patrol scenes) plus a custom scene picker. The Settings dialog lets you set scene duration (24, 40, 60, or 90 seconds), frame rate cap (30, 50, 60, 100, 120, or uncapped), render scale (Balanced, Native, or Supersampled), shuffle order, and multi-monitor mode.
+EVE Screensaver ships with 54 scenes grouped into four playlists (New Eden with all 54 scenes, Station traffic with 14 docking, stargate, and shipyard scenes, Capital & Fleet with 26 titan, mining, and exploration scenes, and Fleet battles with 14 capital clashes, Doomsday strikes, dreadbombs, and pirate raids) plus a custom scene picker. The Settings dialog lets you set scene duration (24, 40, 60, or 90 seconds), frame rate cap (30, 50, 60, 100, 120, or uncapped), render scale (Balanced, Native, or Supersampled), shuffle order, and multi-monitor mode.
 
 On multi-monitor setups, each display gets its own window, swap chain, and independent scene sequence by default, sharing one D3D11 device and EVE asset cache. Turning off independent monitors mirrors the same scene across all screens.
 
-In windowed preview mode (`--play` or `--traffic`), press Left or Right Arrow to switch scenes, Space to pause, and Esc to exit.
+In windowed preview mode (`--play`, `--traffic`, or `--battles`), press Left or Right Arrow to switch scenes, Space to pause, and Esc to exit.
 
 ## Command-line options
 
@@ -50,9 +58,10 @@ In windowed preview mode (`--play` or `--traffic`), press Left or Right Arrow to
 | `/c` | Open the Settings dialog |
 | `/p <hwnd>` | Run embedded thumbnail preview in Windows Screen Saver Properties |
 | `--play [--shot N]` | Open interactive windowed preview (optionally starting at scene `N`) |
-| `--traffic` | Open windowed preview restricted to the 10-scene Station traffic playlist |
-| `--list-scenes` | Print all 24 scene indices, names, and regions |
-| `--test-all-hulls` | Load all EVE `.sm_hi` shaders and verify all 88 unique assets across all 24 scenes |
+| `--traffic` | Open windowed preview restricted to the 14-scene Station traffic playlist |
+| `--battles` | Open windowed preview restricted to the 14-scene Fleet battles playlist |
+| `--list-scenes` | Print all 54 scene indices, names, and regions |
+| `--test-all-hulls` | Load all EVE `.sm_hi` shaders and verify all unique EVE assets across all 54 scenes |
 | `--capture <idx> <u> <out.png>` | Render scene `<idx>` at normalized time `<u>` (`0.0` to `1.0`) to a PNG |
 
 ## Build from source

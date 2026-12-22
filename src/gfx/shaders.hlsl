@@ -30,7 +30,7 @@ cbuffer CameraData : register(b0)
     float4 Size;          // xy = 1/wh, zw = wh
     float4 Lens;          // x = exposure, y = bloom, z = 0, w = hasHistory
     float4 SolarUV;       // xy = sun uv, z = visible, w = angular radius in uv
-    float4 Lights[8];     // pairs of (pos.xyz, range) & (radiance.xyz, 0)
+    float4 Lights[24];    // 12 pairs of (pos.xyz, range) & (radiance.xyz, 0)
 };
 
 cbuffer ObjectData : register(b1)
@@ -756,33 +756,260 @@ float4 ExhaustPs(Plume i) : SV_TARGET
     return float4(i.colour * (signal * 0.86 + core * 0.51) * weight * sq(1.0 - i.shape.z), 0.0);
 }
 
-Plume RepairVs(EveMeshIn v)
+struct BeamOut
 {
-    Plume o;
+    float4 clip : SV_POSITION;
+    float3 shape : TEXCOORD0;
+    float3 colour : TEXCOORD1;
+    float2 meta : TEXCOORD2; // x = pulse_speed, y = style
+};
+
+BeamOut BeamVs(EveMeshIn v)
+{
+    BeamOut o;
     float t = saturate((v.p.z + v.uv.x) * 0.01);
-    float3 position = lerp(Diffuse.xyz, Emission.xyz, t);
-    float3 along = normalize(Emission.xyz - Diffuse.xyz);
+    float3 origin = Diffuse.xyz;
+    float3 contact = Emission.xyz;
+    float3 position = lerp(origin, contact, t);
+    float3 along = normalize(contact - origin + float3(0, 0, 0.00001));
     float3 sight = normalize(EyeTime.xyz - position);
     float3 across = normalize(cross(sight, along) + float3(0, 0.00001, 0));
-    float size = 0.094 + 0.031 * sin(PI * t) + 0.126 * pow(abs(2.0 * t - 1.0), 12.0);
-    float3 local = across * v.p.x * size;
+
+    float baseWidth = max(0.01, World[0].w);
+    float pulseSpeed = Properties.x;
+    int style = (int)round(Properties.y);
+
+    float profile = 1.0 + 0.33 * sin(PI * t) + 1.34 * pow(abs(2.0 * t - 1.0), 12.0);
+    if (style == 1) // Laser: razor-tight beam with subtle end flare
+    {
+        profile = 0.85 + 0.65 * pow(abs(2.0 * t - 1.0), 10.0);
+    }
+    else if (style == 2) // Triglavian disintegrator: braided harmonic pinch
+    {
+        float braid = 0.22 * sin(t * 28.0 - EyeTime.w * 11.0 + Diffuse.w * 6.28318);
+        profile = 1.0 + 0.28 * sin(PI * t) + braid;
+        position += across * (baseWidth * 0.32 * sin(t * 18.0 - EyeTime.w * 9.0 + Diffuse.w * 6.28318)) * sin(PI * t);
+    }
+    else if (style == 3) // Titan Doomsday: colossal plasma column
+    {
+        profile = 1.0 + 0.45 * sin(PI * t) + 0.9 * pow(1.0 - t, 8.0);
+    }
+    else if (style == 4) // Mining beam: gentle widening toward asteroid contact
+    {
+        profile = 0.72 + 0.78 * t + 0.25 * sin(PI * t);
+    }
+    else if (style == 5) // Warp / Cynosural pillar: soft tapered ends
+    {
+        profile = 0.45 + 0.85 * sin(PI * t);
+    }
+
+    float3 local = across * v.p.x * (baseWidth * profile);
     o.clip = mul(float4(position + local, 1.0), VP);
-    o.shape = float3(v.p.x, frac(EyeTime.w * 0.48 + Diffuse.w), t);
-    o.colour = Emission.www;
+    o.clip.z *= 1.0006;
+    o.shape = float3(v.p.x, frac(EyeTime.w * pulseSpeed + Diffuse.w), t);
+    o.colour = World[0].rgb * Emission.w;
+    o.meta = float2(pulseSpeed, Properties.y);
     return o;
 }
 
-float4 RepairPs(Plume i) : SV_TARGET
+float4 BeamPs(BeamOut i) : SV_TARGET
 {
+    int style = (int)round(i.meta.y);
     float4 beam = Tex0.SampleLevel(Film, float2(i.shape.x + 0.5, 0.5), 0);
     float phase = frac(i.shape.y * 2.0 - i.shape.z * 0.87);
     float4 pulse = Tex1.SampleLevel(Film, float2(0.5, phase), 0);
-    float flicker = 0.58 + 1.34 * pulse.a * smoothstep(0.24, 0.8, phase) * (1.0 - smoothstep(0.83, 1.0, phase));
-    float3 core = float3(0.34, 0.93, 1.26) * (beam.x * 2.6 + beam.a * 0.26);
-    float3 stream = pulse.grb * beam.r * 2.62 * (1.0 - smoothstep(0.84, 1.0, phase));
     float ends = pow(abs(2.0 * i.shape.z - 1.0), 16.0);
-    float3 energy = (core + stream) * flicker + ends * float3(2.6, 2.0, 0.9) * beam.a;
-    return float4(energy * i.colour, 0.0);
+
+    if (style == 0) // Legacy ORE repair beam (pixel-identical)
+    {
+        float flicker = 0.58 + 1.34 * pulse.a * smoothstep(0.24, 0.8, phase) * (1.0 - smoothstep(0.83, 1.0, phase));
+        float3 core = float3(0.34, 0.93, 1.26) * (beam.x * 2.6 + beam.a * 0.26);
+        float3 stream = pulse.grb * beam.r * 2.62 * (1.0 - smoothstep(0.84, 1.0, phase));
+        float3 energy = (core + stream) * flicker + ends * float3(2.6, 2.0, 0.9) * beam.a;
+        return float4(energy * i.colour, 0.0);
+    }
+    else if (style == 1) // Laser (Amarr tachyon / pulse / CONCORD precision)
+    {
+        float coreMask = pow(saturate(beam.x), 2.2);
+        float shimmer = 0.82 + 0.26 * sin(i.shape.z * 22.0 - i.shape.y * 12.566);
+        float3 energy = lerp(i.colour, float3(1.0, 0.98, 0.94) * max(1.2, peak(i.colour)), coreMask * 0.72);
+        float body = (beam.x * 2.8 + beam.a * 0.45) * shimmer + ends * 2.2 * beam.a;
+        return float4(energy * body, 0.0);
+    }
+    else if (style == 2) // Triglavian entropic disintegrator
+    {
+        float p2 = frac(i.shape.y * 3.1 + i.shape.z * 1.45);
+        float4 pulse2 = Tex1.SampleLevel(Film, float2(0.5, p2), 0);
+        float wave = 0.70 + 0.48 * sin(i.shape.z * 26.0 - i.shape.y * 18.85);
+        float hot = pow(saturate(beam.x), 1.8);
+        float3 col = lerp(i.colour, float3(1.0, 0.78, 0.42) * max(1.4, peak(i.colour)), hot * 0.65);
+        float body = (beam.x * 2.7 + beam.a * 0.55) * wave * (0.75 + 0.75 * max(pulse.a, pulse2.a)) + ends * 2.8 * beam.a;
+        return float4(col * body, 0.0);
+    }
+    else if (style == 3) // Titan Doomsday lance
+    {
+        float ring = smoothstep(0.30, 0.72, pulse.a) * (1.0 - smoothstep(0.75, 0.98, phase));
+        float coreMask = pow(saturate(beam.x), 1.35);
+        float3 whiteHot = float3(1.0, 0.98, 0.95) * max(1.8, peak(i.colour));
+        float3 col = lerp(i.colour, whiteHot, coreMask * 0.78);
+        float body = (coreMask * 3.8 + beam.a * 0.95) * (0.85 + 0.65 * ring) + ends * 3.2 * beam.a;
+        return float4(col * body, 0.0);
+    }
+    else if (style == 4) // Mining / tractor beam
+    {
+        float motes = 0.55 + 0.95 * pulse.a;
+        float body = (beam.x * 1.65 + beam.a * 0.42) * motes + ends * 1.4 * beam.a;
+        return float4(i.colour * body, 0.0);
+    }
+    else // Warp / Cynosural vertical pillar
+    {
+        float taper = smoothstep(0.0, 0.14, i.shape.z) * smoothstep(1.0, 0.86, i.shape.z);
+        float drift = 0.75 + 0.45 * pulse.a;
+        float coreMask = pow(saturate(beam.x), 2.0);
+        float3 col = lerp(i.colour, float3(0.95, 0.98, 1.0) * max(1.2, peak(i.colour)), coreMask * 0.62);
+        return float4(col * (beam.x * 2.4 + beam.a * 0.65) * taper * drift, 0.0);
+    }
+}
+
+struct FxQuadOut
+{
+    float4 clip : SV_POSITION;
+    float2 uv : TEXCOORD0;
+    float4 colour : TEXCOORD1; // rgb = HDR color, w = style
+    float2 aux : TEXCOORD2;    // x = phase / length, y = unused
+};
+
+FxQuadOut TracerVs(uint id : SV_VertexID, BeaconIn item)
+{
+    float2 corners[6] = { float2(0, -1), float2(1, -1), float2(0, 1), float2(1, -1), float2(1, 1), float2(0, 1) };
+    float2 c = corners[id];
+    float3 head = item.a.xyz;
+    float3 tail = item.b.xyz;
+    float3 pos = lerp(head, tail, c.x);
+    float3 axis = normalize(head - tail + float3(0, 0, 0.00001));
+    float3 viewDir = normalize(EyeTime.xyz - pos);
+    float3 side = cross(viewDir, axis);
+    float sideLen = length(side);
+    side = (sideLen > 0.001) ? (side / sideLen) : normalize(Up.xyz);
+
+    float4 centerClip = mul(float4(pos, 1.0), VP);
+    float worldHalfW = item.a.w;
+    float minWorldW = 1.45 * centerClip.w * Size.y / max(0.001, length(Up.xyz));
+    float halfW = max(worldHalfW, minWorldW * 0.5);
+
+    FxQuadOut o;
+    o.clip = mul(float4(pos + side * (c.y * halfW), 1.0), VP);
+    o.clip.z *= 1.0008;
+    o.uv = float2(c.x, c.y * 0.5 + 0.5);
+    o.colour = float4(item.c.rgb * item.c.w, item.b.w);
+    o.aux = float2(length(head - tail), 0.0);
+    return o;
+}
+
+float4 TracerPs(FxQuadOut i) : SV_TARGET
+{
+    int style = (int)round(i.colour.w);
+    float t = i.uv.x; // 0 = head, 1 = tail
+    float across = abs(i.uv.y * 2.0 - 1.0);
+    float edge = 1.0 - smoothstep(0.15, 1.0, across);
+    float core = exp(-across * across * 9.0);
+
+    if (style == 1) // Plasma bolt (Gallente blaster)
+    {
+        float pill = exp(-sq((t - 0.28) * 2.2)) * exp(-across * across * 4.5);
+        float tailFade = sq(1.0 - t) * edge;
+        float3 col = lerp(i.colour.rgb, float3(1.0, 1.0, 1.0) * max(1.3, peak(i.colour.rgb)), pill * 0.72);
+        return float4(col * (pill * 2.8 + tailFade * 1.1), 0.0);
+    }
+    else if (style == 2) // Missile plume (`exhaust` tex)
+    {
+        float exhaustMask = Tex0.SampleLevel(Film, float2(across * 0.5 + 0.5, saturate(t * 0.85)), 0).r;
+        float headFlare = exp(-t * 14.0) * exp(-across * across * 6.0);
+        float smoke = exhaustMask * sq(1.0 - t) * edge;
+        float3 tip = float3(1.0, 0.94, 0.80) * max(1.4, peak(i.colour.rgb));
+        return float4(i.colour.rgb * (smoke * 1.9 + core * (1.0 - t) * 0.85) + tip * headFlare * 3.4, 0.0);
+    }
+    else // Ballistic tracer (railgun / artillery / autocannon)
+    {
+        float headHot = exp(-t * 5.0) * core;
+        float streak = pow(saturate(1.0 - t), 1.6) * (core * 2.1 + edge * 0.55);
+        float3 col = lerp(i.colour.rgb, float3(1.0, 0.98, 0.94) * max(1.3, peak(i.colour.rgb)), headHot * 0.75);
+        return float4(col * (streak + headHot * 1.8), 0.0);
+    }
+}
+
+FxQuadOut BurstVs(uint id : SV_VertexID, BeaconIn item)
+{
+    float2 corners[6] = { float2(0, 0), float2(1, 0), float2(0, 1), float2(1, 0), float2(1, 1), float2(0, 1) };
+    float2 uv = corners[id];
+    float2 xy = uv * 2.0 - 1.0;
+    float radius = item.a.w;
+    int style = (int)round(item.c.y);
+    float xStretch = (style == 2) ? 1.85 : 1.0; // CynoFlare gets subtle anamorphic width
+
+    float3 rAxis = normalize(Right.xyz);
+    float3 uAxis = normalize(Up.xyz);
+    float3 pos = item.a.xyz + rAxis * (xy.x * radius * xStretch) + uAxis * (xy.y * radius);
+
+    FxQuadOut o;
+    o.clip = mul(float4(pos, 1.0), VP);
+    o.clip.z *= 1.0015;
+    o.uv = uv;
+    o.colour = float4(item.b.rgb * item.b.w, item.c.y);
+    o.aux = float2(item.c.x, xStretch);
+    return o;
+}
+
+float4 BurstPs(FxQuadOut i) : SV_TARGET
+{
+    int style = (int)round(i.colour.w);
+    float phase = i.aux.x;
+    float2 centered = i.uv * 2.0 - 1.0;
+    float2 circ = float2(centered.x * i.aux.y, centered.y);
+    float d = length(centered);
+    float edgeFade = 1.0 - smoothstep(0.68, 1.0, d);
+    if (edgeFade <= 0.0001) return 0;
+
+    float2 rotUV;
+    float ang = phase * 1.7 + EyeTime.w * 0.35;
+    float ca = cos(ang), sa = sin(ang);
+    rotUV = float2(centered.x * ca - centered.y * sa, centered.x * sa + centered.y * ca) * 0.5 + 0.5;
+
+    float spark = Tex0.SampleLevel(Film, i.uv, 0).r;     // lamp
+    float glow = Tex1.SampleLevel(Film, i.uv, 0).r;      // lens
+    float rays = Tex2.SampleLevel(Film, rotUV, 0).r;     // starburst
+    float hStreak = Tex3.SampleLevel(Film, float2(i.uv.x, saturate((i.uv.y - 0.5) * 2.4 + 0.5)), 0).r; // streak
+
+    float tightGlow = pow(saturate(glow), 2.4);
+    float pinpoint = pow(saturate(spark), 2.6);
+    float3 base = i.colour.rgb;
+    float3 hot = float3(1.0, 0.98, 0.95) * max(1.0, peak(base));
+
+    if (style == 0) // ShieldHit: crisp expanding shock ring + subtle core
+    {
+        float ringR = 0.28 + 0.48 * frac(phase);
+        float ring = exp(-sq((d - ringR) * 18.0)) * (1.0 - frac(phase) * 0.65);
+        float3 col = base * (ring * 1.45 + tightGlow * 0.55) + hot * (pinpoint * 0.75 + ring * 0.20);
+        return float4(col * edgeFade, 0.0);
+    }
+    else if (style == 1) // Explosion: colorful fiery core + sharp rays + controlled halo
+    {
+        float3 col = base * (tightGlow * 1.15 + rays * 0.85) + hot * (pinpoint * 1.35 + pow(saturate(glow), 5.0) * 0.85);
+        return float4(col * edgeFade, 0.0);
+    }
+    else if (style == 2) // CynoFlare: translucent glowing lighthouse + spinning rays + cyan streak
+    {
+        float pulse = 0.84 + 0.20 * sin(EyeTime.w * 4.5 + phase * 6.28318);
+        float circFade = 1.0 - smoothstep(0.62, 1.0, length(circ));
+        float3 col = base * (tightGlow * 0.95 * circFade + rays * 0.78 * circFade + hStreak * 0.90)
+                   + hot * (pinpoint * 1.10 * circFade);
+        return float4(col * pulse * edgeFade, 0.0);
+    }
+    else // MuzzleFlash: crisp compact turret flash
+    {
+        float3 col = base * (tightGlow * 0.65 + rays * 0.95) + hot * pinpoint * 1.15;
+        return float4(col * edgeFade, 0.0);
+    }
 }
 
 struct BoardIn

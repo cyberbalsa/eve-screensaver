@@ -5,25 +5,55 @@ use std::path::{Path, PathBuf};
 pub const DURATIONS: [u32; 4] = [24, 40, 60, 90];
 pub const RATES: [u32; 6] = [30, 50, 60, 100, 120, 0];
 pub const QUALITY_NAMES: [&str; 3] = ["Balanced", "Native", "Supersampled"];
-pub const PLAYLIST_NAMES: [&str; 4] = ["New Eden", "Station traffic", "Capital & Fleet", "Custom"];
+pub const PLAYLIST_NAMES: [&str; 5] = [
+    "New Eden",
+    "Station traffic",
+    "Capital & Fleet",
+    "Fleet battles",
+    "Custom",
+];
+pub const PLAYLIST_CUSTOM_INDEX: usize = PLAYLIST_NAMES.len() - 1;
 
-pub const SCENE_COUNT: usize = 24;
+pub const SCENE_COUNT: usize = 54;
 
-// Curated presentation order for all 24 EVE Online scenes (0..24)
+// Curated interleaved presentation order for all 54 EVE Online scenes (0..54)
 pub const PLAYLIST_NEW_EDEN: &[usize] = &[
-    7, 8, 20, 2, 16, 12, 19, 9, 23, 17, 11, 18, 10, 14, 22, 1, 13, 21, 15, 4, 0, 3, 5, 6,
+    7, 24, 38, 9,
+    8, 25, 39, 12,
+    40, 26, 42, 10,
+    20, 27, 43, 15,
+    41, 28, 44, 14,
+    16, 29, 45, 2,
+    48, 30, 46, 11,
+    19, 31, 47, 13,
+    51, 32, 49, 1,
+    23, 33, 50, 4,
+    17, 34, 52, 0,
+    18, 35, 53, 3,
+    22, 36, 5,
+    21, 37, 6,
 ];
 
-// 10 station docking, undocking, yard & ORE drone service scenes
-pub const PLAYLIST_STATION_TRAFFIC: &[usize] = &[20, 23, 21, 7, 18, 17, 19, 22, 16, 8];
+// 14 station docking, undocking, gate, drydock, yard & ORE drone service scenes
+pub const PLAYLIST_STATION_TRAFFIC: &[usize] = &[
+    20, 40, 23, 41, 21, 7, 48, 18, 17, 51, 19, 22, 16, 8,
+];
 
-// 14 capital ships, titans, supercarriers, and patrol scenes
-pub const PLAYLIST_CAPITAL_FLEET: &[usize] = &[9, 10, 12, 15, 13, 14, 11, 0, 1, 2, 3, 4, 5, 6];
+// 26 capital ships, titans, supercarriers, mining, wormholes & patrol scenes
+pub const PLAYLIST_CAPITAL_FLEET: &[usize] = &[
+    9, 38, 10, 39, 12, 42, 15, 43, 44, 13, 45, 14, 46, 11, 47, 49, 50, 52, 53, 0, 1, 2, 3, 4, 5, 6,
+];
+
+// 14 epic fleet battles & capital engagements
+pub const PLAYLIST_FLEET_BATTLES: &[usize] = &[
+    24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37,
+];
 
 pub fn playlist_collection(index: usize) -> &'static [usize] {
     match index {
         1 => PLAYLIST_STATION_TRAFFIC,
         2 => PLAYLIST_CAPITAL_FLEET,
+        3 => PLAYLIST_FLEET_BATTLES,
         _ => PLAYLIST_NEW_EDEN,
     }
 }
@@ -83,9 +113,12 @@ impl Settings {
                 self.selected = None;
             }
         }
-        if self.collection == 3 && self.selected.is_none() {
+        if self.collection == 3 && self.selected.is_some() {
+            self.collection = PLAYLIST_CUSTOM_INDEX;
+        }
+        if self.collection == PLAYLIST_CUSTOM_INDEX && self.selected.is_none() {
             self.collection = 0;
-        } else if self.collection > 3 {
+        } else if self.collection > PLAYLIST_CUSTOM_INDEX {
             self.collection = 0;
         }
         if !DURATIONS.contains(&self.length) {
@@ -104,7 +137,7 @@ impl Settings {
     }
 
     pub fn order(&self) -> Vec<usize> {
-        let mut list = if self.collection == 3 {
+        let mut list = if self.collection == PLAYLIST_CUSTOM_INDEX {
             self.selected
                 .clone()
                 .filter(|v| !v.is_empty())

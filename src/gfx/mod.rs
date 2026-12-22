@@ -290,6 +290,39 @@ pub fn update_cbuffer<T: Copy>(ctx: &ID3D11DeviceContext, buf: &ID3D11Buffer, va
     }
 }
 
+pub fn create_dynamic_vbuffer<T>(device: &ID3D11Device, max_count: usize) -> Result<ID3D11Buffer> {
+    let byte_width = (size_of::<T>() * max_count.max(1)) as u32;
+    let desc = D3D11_BUFFER_DESC {
+        ByteWidth: byte_width,
+        Usage: D3D11_USAGE_DYNAMIC,
+        BindFlags: windows::Win32::Graphics::Direct3D11::D3D11_BIND_VERTEX_BUFFER.0 as u32,
+        CPUAccessFlags: D3D11_CPU_ACCESS_WRITE.0 as u32,
+        MiscFlags: 0,
+        StructureByteStride: 0,
+    };
+    unsafe {
+        let mut buf: Option<ID3D11Buffer> = None;
+        device.CreateBuffer(&desc, None, Some(&mut buf))?;
+        Ok(buf.unwrap())
+    }
+}
+
+pub fn upload_dynamic_slice<T: Copy>(ctx: &ID3D11DeviceContext, buf: &ID3D11Buffer, slice: &[T]) {
+    if slice.is_empty() {
+        return;
+    }
+    unsafe {
+        let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+        if ctx
+            .Map(buf, 0, D3D11_MAP_WRITE_DISCARD, 0, Some(&mut mapped))
+            .is_ok()
+        {
+            std::ptr::copy_nonoverlapping(slice.as_ptr(), mapped.pData as *mut T, slice.len());
+            ctx.Unmap(buf, 0);
+        }
+    }
+}
+
 pub struct CommonStates {
     pub linear_clamp: ID3D11SamplerState,
     pub linear_wrap: ID3D11SamplerState,
