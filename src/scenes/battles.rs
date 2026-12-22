@@ -2,7 +2,9 @@ use glam::{Mat4, Vec3};
 use std::f32::consts::{PI, TAU};
 
 use crate::scenes::traffic::{Lane, PortTraffic};
-use crate::scenes::{Beam, BeamStyle, BurstStyle, Scene, TracerStyle, Viewpoint, euler_yxz};
+use crate::scenes::{
+    Actor, Beam, BeamStyle, BurstStyle, Scene, TracerStyle, Viewpoint, euler_yxz,
+};
 
 #[derive(Clone, Copy)]
 struct Ship {
@@ -40,7 +42,133 @@ fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
 
 fn aim_rot(dir: Vec3, roll: f32) -> Vec3 {
     let d = dir.normalize_or_zero();
+    if d.length_squared() < 1e-6 {
+        return Vec3::new(0.0, 0.0, roll);
+    }
     Vec3::new(-d.y.clamp(-1.0, 1.0).asin(), d.x.atan2(d.z), roll)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn add_ship(
+    s: &mut Scene,
+    mesh: &'static str,
+    pos: Vec3,
+    size: f32,
+    forward: Vec3,
+    roll: f32,
+    glow: f32,
+    throttle: f32,
+) {
+    let rot = aim_rot(forward, roll);
+    let world = Mat4::from_translation(pos) * euler_yxz(rot) * Mat4::from_scale(Vec3::splat(size));
+    s.actors.push(Actor {
+        mesh,
+        skin: None,
+        world,
+        glow,
+        colour: Vec3::ONE,
+        casts: size > 1.8,
+        surface: None,
+        throttle,
+        bend: Vec3::ZERO,
+    });
+}
+
+fn cubic_bezier(p0: Vec3, p1: Vec3, p2: Vec3, p3: Vec3, t: f32) -> Vec3 {
+    let s = 1.0 - t;
+    p0 * (s * s * s)
+        + p1 * (3.0 * t * s * s)
+        + p2 * (3.0 * t * t * s)
+        + p3 * (t * t * t)
+}
+
+fn cycle_pulse(t: f32, duty: f32) -> f32 {
+    let f = t.fract();
+    if f > duty {
+        return 0.0;
+    }
+    let x = f / duty;
+    (x * PI).sin().powf(0.55)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn emit_missile_arc(
+    s: &mut Scene,
+    start: Vec3,
+    end: Vec3,
+    arc_lift: Vec3,
+    corkscrew_amp: f32,
+    corkscrew_turns: f32,
+    phase: f32,
+    color: Vec3,
+    width: f32,
+    intensity: f32,
+    impact_color: Vec3,
+) {
+    let t = phase.fract();
+    let dir = (end - start).normalize_or_zero();
+    let side = Vec3::Y.cross(dir).normalize_or_zero();
+    let up = dir.cross(side).normalize_or_zero();
+
+    let c1 = start.lerp(end, 0.30) + arc_lift;
+    let c2 = start.lerp(end, 0.68) + arc_lift * 0.72;
+
+    let sample = |k: f32| -> Vec3 {
+        let env = (k * PI).sin();
+        let angle = k * TAU * corkscrew_turns + phase.floor() * 1.7;
+        let spiral = (side * angle.cos() + up * angle.sin()) * (corkscrew_amp * env);
+        cubic_bezier(start, c1, c2, end, k) + spiral
+    };
+
+    if t < 0.94 {
+        let head_t = (t / 0.94).clamp(0.04, 1.0);
+        let tail_t = (head_t - 0.13).max(0.0);
+        let mid_t = (head_t - 0.24).max(0.0);
+        let head = sample(head_t);
+        let tail = sample(tail_t);
+        let fade = smoothstep(0.0, 0.06, head_t);
+        s.tracer(head, tail, color, width, intensity * fade, TracerStyle::Missile);
+        if mid_t < tail_t {
+            let tail2 = sample(mid_t);
+            s.tracer(
+                tail,
+                tail2,
+                color * 0.58,
+                width * 0.72,
+                intensity * 0.45 * fade,
+                TracerStyle::Ballistic,
+            );
+        }
+        if head_t < 0.10 {
+            s.burst(
+                start,
+                2.2,
+                color,
+                intensity * (1.0 - head_t / 0.10),
+                t,
+                BurstStyle::MuzzleFlash,
+            );
+        }
+    } else {
+        let imp = (t - 0.94) / 0.06;
+        let env = (1.0 - imp).clamp(0.0, 1.0);
+        s.burst(
+            end,
+            4.5 + 3.5 * imp,
+            impact_color,
+            1.65 * env,
+            imp,
+            BurstStyle::ShieldHit,
+        );
+        s.burst(
+            end,
+            3.2 + 2.0 * imp,
+            color,
+            1.9 * env,
+            imp,
+            BurstStyle::Explosion,
+        );
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -3148,5 +3276,842 @@ pub fn incursion(u: f32) -> Scene {
     s.light(logi1.point(Vec3::new(0.0, 0.14, 0.52)), 44.0, logi_cyan * 1.8);
     s.light(logi2.point(Vec3::new(0.0, 0.14, 0.52)), 44.0, logi_cyan * 1.8);
 
+    s
+}
+
+/// 34: Echoes of Anoikis — J-Space Shattered Wormhole
+/// Sisters of EVE fleet banking hard through a luminous wormhole rift under Sleeper & Drifter fire.
+pub fn echoes_of_anoikis(u: f32) -> Scene {
+    let mut s = Scene {
+        camera: Viewpoint::new(
+            Vec3::new(-126.0, 34.0, 152.0).lerp(Vec3::new(42.0, -14.0, 158.0), u),
+            Vec3::new(-4.0, 2.0, -6.0).lerp(Vec3::new(8.0, -2.0, 2.0), u),
+            41.0,
+            -0.14 + 0.26 * u,
+        ),
+        sun: Vec3::new(-0.52, 0.28, -0.80),
+        sunlight: Vec3::new(4.2, 6.9, 9.6),
+        sun_glare: 0.72,
+        disc: 0.032,
+        spectral_type: "blue",
+        ambient: Vec3::new(0.11, 0.22, 0.34),
+        bounce: Vec3::new(0.14, 0.28, 0.44),
+        fill_axis: Vec3::new(0.64, -0.22, 0.72),
+        sky: "j02",
+        sky_tint: Vec3::new(0.84, 1.02, 1.18),
+        sky_yaw: 0.34 + 0.04 * u,
+        sky_lift: Vec3::new(0.004, 0.010, 0.016),
+        stars: 1.38,
+        exposure: 1.09,
+        bloom: 0.175,
+        shadow_center: Vec3::new(4.0, 0.0, -8.0),
+        shadow_size: 140.0,
+        seconds: u * 42.0,
+        ..Default::default()
+    };
+
+    // Luminous Shattered Wormhole Rift behind the SOE breakthrough vector
+    let rift = Vec3::new(-58.0, 16.0, -92.0);
+    s.burst_with_light(
+        rift,
+        36.0 + 3.0 * (u * TAU * 1.5).sin(),
+        Vec3::new(0.36, 0.94, 1.38),
+        2.35,
+        u * 0.9,
+        BurstStyle::CynoFlare,
+        220.0,
+        1.15,
+    );
+    s.burst(
+        rift + Vec3::new(2.0, -1.5, 4.0),
+        22.0,
+        Vec3::new(0.62, 0.48, 1.42),
+        1.75,
+        (u * 1.4 + 0.3).fract(),
+        BurstStyle::CynoFlare,
+    );
+    s.burst(
+        rift + Vec3::new(0.0, 0.0, 6.0),
+        31.0,
+        Vec3::new(0.42, 1.08, 1.45),
+        1.25,
+        (u * 2.4).fract(),
+        BurstStyle::ShieldHit,
+    );
+
+    // Sisters of EVE task force banking hard out of the rift
+    let nestor_pos = Vec3::new(-30.0, -8.0, -12.0).lerp(Vec3::new(16.0, 4.0, 22.0), u)
+        + Vec3::new(0.0, 5.5 * (u * PI).sin(), 0.0);
+    let nestor_dir = Vec3::new(46.0, 12.0 + 5.5 * PI * (u * PI).cos(), 34.0).normalize();
+
+    let stratios_pos = Vec3::new(-12.0, 14.0, 22.0).lerp(Vec3::new(42.0, 2.0, 8.0), u)
+        + Vec3::new(0.0, 4.0 * (u * PI + 0.4).sin(), 7.0 * (u * PI).sin());
+    let stratios_dir = Vec3::new(54.0, -12.0, -14.0 + 7.0 * PI * (u * PI).cos()).normalize();
+
+    let astero1_pos = nestor_pos + Vec3::new(-16.0 + 18.0 * u, 13.0 - 4.0 * u, 18.0 - 6.0 * u);
+    let astero1_dir = (nestor_dir + Vec3::new(0.28, -0.06, -0.10)).normalize();
+
+    let astero2_pos = stratios_pos + Vec3::new(-18.0 + 12.0 * u, -12.0 + 6.0 * u, 16.0 - 10.0 * u);
+    let astero2_dir = (stratios_dir + Vec3::new(0.15, 0.14, -0.16)).normalize();
+
+    add_ship(&mut s, "nestor", nestor_pos, 26.0, nestor_dir, -0.32 + 0.16 * u, 4.2, 0.72);
+    add_ship(&mut s, "stratios", stratios_pos, 16.5, stratios_dir, -0.44 + 0.14 * u, 4.4, 0.84);
+    add_ship(&mut s, "astero", astero1_pos, 6.2, astero1_dir, -0.52 + 0.24 * u, 3.8, 0.90);
+    add_ship(&mut s, "astero", astero2_pos, 5.6, astero2_dir, 0.36 - 0.18 * u, 3.8, 0.92);
+
+    // Sleeper & Drifter interceptors converging from the dark flank
+    let drifter_pos = Vec3::new(72.0 - 20.0 * u, 24.0 - 5.0 * u, -46.0 + 14.0 * u);
+    let drifter_dir = (nestor_pos - drifter_pos).normalize();
+
+    let sleeper_bs_pos = Vec3::new(52.0 - 16.0 * u, -22.0 + 9.0 * u, -64.0 + 18.0 * u);
+    let sleeper_bs_dir = (stratios_pos - sleeper_bs_pos).normalize();
+
+    let sleeper_cr_pos = Vec3::new(82.0 - 26.0 * u, 4.0 + 9.0 * (u * PI).sin(), -12.0 + 18.0 * u);
+    let sleeper_cr_dir = (stratios_pos - sleeper_cr_pos).normalize();
+
+    add_ship(&mut s, "drifter_dd", drifter_pos, 28.0, drifter_dir, 0.18 - 0.14 * u, 5.4, 0.56);
+    add_ship(&mut s, "sleeper_bs", sleeper_bs_pos, 22.0, sleeper_bs_dir, -0.22 + 0.18 * u, 4.8, 0.62);
+    add_ship(&mut s, "sleeper_cr", sleeper_cr_pos, 14.0, sleeper_cr_dir, 0.28 - 0.22 * u, 4.6, 0.74);
+
+    // Electric-cyan Drifter & Sleeper Laser beams + shield impact bursts
+    let cyan_laser = Vec3::new(0.28, 0.98, 1.48);
+    let drifter_fire = 0.35 + 0.65 * cycle_pulse(u * 4.5 + 0.1, 0.72);
+    let drifter_muzzle = drifter_pos + drifter_dir * 13.0;
+    let nestor_hit = nestor_pos + Vec3::new(6.0, 2.5, -5.0);
+    s.beam(
+        drifter_muzzle,
+        nestor_hit,
+        cyan_laser,
+        2.1 * drifter_fire,
+        0.34,
+        1.45,
+        0.12,
+        BeamStyle::Laser,
+    );
+    s.burst_with_light(
+        nestor_hit,
+        8.5,
+        cyan_laser,
+        1.65 * drifter_fire,
+        (u * 5.2).fract(),
+        BurstStyle::ShieldHit,
+        46.0,
+        0.95,
+    );
+
+    let bs_fire = 0.25 + 0.75 * cycle_pulse(u * 5.2 + 0.55, 0.68);
+    let bs_muzzle = sleeper_bs_pos + sleeper_bs_dir * 10.5;
+    let stratios_hit = stratios_pos + Vec3::new(3.5, -2.0, -4.5);
+    s.beam(
+        bs_muzzle,
+        stratios_hit,
+        Vec3::new(0.36, 1.12, 1.45),
+        1.85 * bs_fire,
+        0.24,
+        1.65,
+        0.47,
+        BeamStyle::Laser,
+    );
+    s.burst_with_light(
+        stratios_hit,
+        6.2,
+        Vec3::new(0.36, 1.12, 1.45),
+        1.55 * bs_fire,
+        (u * 6.0 + 0.3).fract(),
+        BurstStyle::ShieldHit,
+        36.0,
+        0.85,
+    );
+
+    let cr_fire = cycle_pulse(u * 6.4 + 0.28, 0.62);
+    if cr_fire > 0.02 {
+        let cr_muzzle = sleeper_cr_pos + sleeper_cr_dir * 6.5;
+        let a1_hit = astero1_pos + Vec3::new(1.5, -0.8, -1.5);
+        s.beam(
+            cr_muzzle,
+            a1_hit,
+            cyan_laser,
+            1.45 * cr_fire,
+            0.16,
+            1.8,
+            0.78,
+            BeamStyle::Laser,
+        );
+        s.burst(
+            a1_hit,
+            3.6,
+            cyan_laser,
+            1.35 * cr_fire,
+            (u * 7.5).fract(),
+            BurstStyle::ShieldHit,
+        );
+    }
+
+    // Electric-cyan Plasma bolts from Sleeper/Drifter batteries
+    let plasma_emitters = [
+        (drifter_muzzle + Vec3::new(-2.0, 2.5, 0.0), nestor_pos + Vec3::new(2.0, -2.0, 3.0)),
+        (bs_muzzle + Vec3::new(2.0, -1.5, 0.0), stratios_pos + Vec3::new(-2.0, 2.0, 2.0)),
+        (sleeper_cr_pos + sleeper_cr_dir * 5.0, nestor_pos + Vec3::new(-3.0, 4.0, -2.0)),
+        (drifter_muzzle + Vec3::new(2.5, -2.0, 1.0), astero2_pos),
+    ];
+    for (idx, (from, to)) in plasma_emitters.iter().enumerate() {
+        for k in 0..4 {
+            let phase = (u * 5.8 + idx as f32 * 0.27 + k as f32 * 0.25).fract();
+            let head_t = (phase * 1.12).min(1.0);
+            let tail_t = (head_t - 0.14).max(0.0);
+            let head = from.lerp(*to, head_t);
+            let tail = from.lerp(*to, tail_t);
+            s.tracer(
+                head,
+                tail,
+                Vec3::new(0.32, 1.08, 1.52),
+                0.36,
+                2.3,
+                TracerStyle::Plasma,
+            );
+            if phase > 0.88 {
+                let imp = (phase - 0.88) / 0.12;
+                s.burst(
+                    *to,
+                    4.2,
+                    cyan_laser,
+                    1.3 * (1.0 - imp),
+                    imp,
+                    BurstStyle::ShieldHit,
+                );
+            }
+        }
+    }
+
+    // SOE counter-fire warm golden-amber lasers back at the Sleepers
+    let soe_gold = Vec3::new(1.42, 0.96, 0.36);
+    let nestor_counter = cycle_pulse(u * 4.8 + 0.42, 0.65);
+    if nestor_counter > 0.02 {
+        let orig = nestor_pos + nestor_dir * 9.0 + Vec3::new(0.0, 2.0, 0.0);
+        let hit = sleeper_cr_pos + Vec3::new(-2.0, 1.0, 2.0);
+        s.beam(orig, hit, soe_gold, 1.55 * nestor_counter, 0.20, 1.4, 0.21, BeamStyle::Laser);
+        s.burst(hit, 4.8, soe_gold, 1.35 * nestor_counter, (u * 5.5).fract(), BurstStyle::ShieldHit);
+    }
+    let strat_counter = cycle_pulse(u * 5.6 + 0.05, 0.58);
+    if strat_counter > 0.02 {
+        let orig = stratios_pos + stratios_dir * 6.5;
+        let hit = sleeper_bs_pos + Vec3::new(-3.0, 2.0, 3.0);
+        s.beam(orig, hit, soe_gold, 1.35 * strat_counter, 0.16, 1.6, 0.64, BeamStyle::Laser);
+        s.burst(hit, 4.4, soe_gold, 1.25 * strat_counter, (u * 6.2).fract(), BurstStyle::ShieldHit);
+    }
+
+    s.light(nestor_pos + Vec3::new(-8.0, 8.0, 12.0), 58.0, Vec3::new(0.45, 0.95, 1.45));
+    s.light(drifter_pos + Vec3::new(-12.0, -4.0, 14.0), 62.0, Vec3::new(0.28, 1.05, 1.55));
+    s
+}
+
+/// 35: Missile Storm — Venal Guristas Ambush
+/// Rattlesnake and twin Gilas unleashing dense corkscrew missile salvos against Caldari defenders.
+pub fn missile_storm(u: f32) -> Scene {
+    let mut s = Scene {
+        camera: Viewpoint::new(
+            Vec3::new(-116.0, 24.0, 168.0).lerp(Vec3::new(56.0, 12.0, 152.0), u),
+            Vec3::new(-4.0, 4.0, 0.0).lerp(Vec3::new(10.0, -2.0, -4.0), u),
+            42.0,
+            0.11 - 0.22 * u,
+        ),
+        sun: Vec3::new(0.72, 0.34, -0.60),
+        sunlight: Vec3::new(5.6, 6.8, 8.8),
+        sun_glare: 0.62,
+        disc: 0.028,
+        spectral_type: "white",
+        ambient: Vec3::new(0.15, 0.22, 0.34),
+        bounce: Vec3::new(0.16, 0.26, 0.42),
+        fill_axis: Vec3::new(-0.55, 0.25, 0.78),
+        sky: "c09",
+        sky_tint: Vec3::new(0.86, 0.96, 1.14),
+        sky_yaw: 0.28 + 0.03 * u,
+        stars: 1.24,
+        exposure: 1.07,
+        bloom: 0.165,
+        shadow_center: Vec3::new(0.0, 2.0, 0.0),
+        shadow_size: 150.0,
+        seconds: u * 42.0,
+        ..Default::default()
+    };
+
+    // Frozen tundra world curving below the battle
+    s.planet(
+        "tundra",
+        Vec3::new(1980.0, -3420.0, -3950.0),
+        2760.0,
+        Vec3::new(0.32, -0.88 + u * 0.055, -0.24),
+        Some(Vec3::new(0.08, 0.34, 0.74)),
+        Some(Vec3::new(0.68, 0.86, 1.04)),
+        0.96,
+    );
+
+    // Guristas raiders on the port flank
+    let rattle_pos = Vec3::new(-68.0, 11.0, -10.0).lerp(Vec3::new(-44.0, 5.0, 16.0), u);
+    let rattle_dir = Vec3::new(0.92, -0.14, 0.36).normalize();
+
+    let gila1_pos = Vec3::new(-46.0, 25.0, 26.0).lerp(Vec3::new(-24.0, 17.0, 14.0), u)
+        + Vec3::new(0.0, 3.2 * (u * PI).sin(), 0.0);
+    let gila1_dir = Vec3::new(0.94, -0.18, -0.26).normalize();
+
+    let gila2_pos = Vec3::new(-78.0, -14.0, -24.0).lerp(Vec3::new(-52.0, -9.0, -4.0), u);
+    let gila2_dir = Vec3::new(0.90, 0.12, 0.42).normalize();
+
+    add_ship(&mut s, "rattlesnake", rattle_pos, 26.0, rattle_dir, -0.18 + 0.08 * u, 4.1, 0.56);
+    add_ship(&mut s, "gila", gila1_pos, 14.5, gila1_dir, -0.34 + 0.14 * u, 4.2, 0.74);
+    add_ship(&mut s, "gila", gila2_pos, 14.0, gila2_dir, 0.24 - 0.10 * u, 4.0, 0.72);
+
+    // Caldari Navy defenders on the starboard flank
+    let raven_pos = Vec3::new(66.0, -4.0, 14.0).lerp(Vec3::new(46.0, 3.0, -16.0), u);
+    let raven_dir = (rattle_pos - raven_pos).normalize();
+
+    let bc_pos = Vec3::new(54.0, 19.0, -22.0).lerp(Vec3::new(38.0, 14.0, -10.0), u);
+    let bc_dir = (gila1_pos - bc_pos).normalize();
+
+    let merlin_pos = Vec3::new(28.0 - 14.0 * u, -15.0 + 7.0 * (u * TAU).sin(), 30.0 - 18.0 * u);
+    let merlin_dir = Vec3::new(-0.82, 0.24 * (u * TAU).cos(), -0.52).normalize();
+
+    add_ship(&mut s, "raven", raven_pos, 25.0, raven_dir, 0.14 - 0.12 * u, 4.3, 0.62);
+    add_ship(&mut s, "caldari", bc_pos, 16.5, bc_dir, -0.20 + 0.15 * u, 4.1, 0.70);
+    add_ship(&mut s, "merlin", merlin_pos, 6.5, merlin_dir, -0.46 + 0.30 * (u * PI).sin(), 3.9, 0.88);
+
+    // Dense curved corkscrew Guristas missile salvos (26 active trails across the sky!)
+    let amber_plume = Vec3::new(1.42, 0.74, 0.22);
+    let frost_plume = Vec3::new(1.12, 0.92, 0.56);
+    let shield_cyan = Vec3::new(0.32, 0.94, 1.45);
+
+    for k in 0..12 {
+        let kf = k as f32;
+        let phase = u * 3.8 + kf / 12.0;
+        let lift = Vec3::new(
+            0.0,
+            18.0 + 14.0 * (kf * 1.37).sin(),
+            20.0 * (kf * 2.13).cos(),
+        );
+        let origin = rattle_pos
+            + Vec3::new(6.0, 3.5 * (kf * 0.9).sin(), 5.0 * (kf * 1.4).cos());
+        let target = if k % 3 == 0 {
+            bc_pos + Vec3::new(-3.0, 2.0 * kf.sin(), 3.0 * kf.cos())
+        } else {
+            raven_pos + Vec3::new(-5.0, 4.5 * (kf * 1.1).sin(), 4.5 * (kf * 1.7).cos())
+        };
+        let col = if k % 2 == 0 { amber_plume } else { frost_plume };
+        emit_missile_arc(
+            &mut s,
+            origin,
+            target,
+            lift,
+            3.6 + 1.4 * (kf * 0.7).sin().abs(),
+            2.4,
+            phase,
+            col,
+            0.44,
+            2.5,
+            shield_cyan,
+        );
+    }
+
+    for k in 0..7 {
+        let kf = k as f32;
+        let phase = u * 4.4 + kf / 7.0 + 0.18;
+        let lift = Vec3::new(0.0, 15.0 + 8.0 * (kf * 1.8).cos(), 16.0 * (kf * 1.3).sin());
+        let origin = gila1_pos + Vec3::new(4.0, 1.5, 2.5 * kf.cos());
+        let target = bc_pos + Vec3::new(-2.0, 2.5 * kf.sin(), -2.0);
+        emit_missile_arc(
+            &mut s,
+            origin,
+            target,
+            lift,
+            2.8,
+            2.8,
+            phase,
+            amber_plume,
+            0.34,
+            2.2,
+            shield_cyan,
+        );
+    }
+
+    for k in 0..7 {
+        let kf = k as f32;
+        let phase = u * 4.2 + kf / 7.0 + 0.42;
+        let lift = Vec3::new(0.0, -16.0 - 9.0 * (kf * 1.5).sin(), -18.0 * (kf * 1.1).cos());
+        let origin = gila2_pos + Vec3::new(4.0, -1.5, 2.0);
+        let target = raven_pos + Vec3::new(-4.0, -3.5, 3.0 * kf.sin());
+        emit_missile_arc(
+            &mut s,
+            origin,
+            target,
+            lift,
+            3.0,
+            2.6,
+            phase,
+            frost_plume,
+            0.34,
+            2.15,
+            shield_cyan,
+        );
+    }
+
+    // Caldari Navy returning razor-sharp cyan railgun tracers & muzzle flashes
+    let rail_cyan = Vec3::new(0.32, 0.96, 1.52);
+    let rail_pairs = [
+        (raven_pos + raven_dir * 11.0 + Vec3::new(0.0, 2.5, 2.0), rattle_pos + Vec3::new(4.0, 2.0, 2.0)),
+        (raven_pos + raven_dir * 11.0 + Vec3::new(0.0, -2.5, -2.0), gila2_pos + Vec3::new(2.0, 1.0, 0.0)),
+        (bc_pos + bc_dir * 7.5, gila1_pos + Vec3::new(2.0, -1.0, 1.0)),
+        (merlin_pos + merlin_dir * 3.5, gila1_pos + Vec3::new(-1.0, -2.0, 2.0)),
+    ];
+    for (idx, (from, to)) in rail_pairs.iter().enumerate() {
+        for j in 0..3 {
+            let ph = (u * 7.6 + idx as f32 * 0.21 + j as f32 * 0.333).fract();
+            let ht = (ph * 1.08).min(1.0);
+            let tt = (ht - 0.19).max(0.0);
+            s.tracer(
+                from.lerp(*to, ht),
+                from.lerp(*to, tt),
+                rail_cyan,
+                0.22,
+                2.8,
+                TracerStyle::Ballistic,
+            );
+            if ph < 0.14 {
+                s.burst(*from, 2.6, rail_cyan, 2.0 * (1.0 - ph / 0.14), ph, BurstStyle::MuzzleFlash);
+            } else if ph > 0.88 {
+                let imp = (ph - 0.88) / 0.12;
+                s.burst(*to, 4.8, rail_cyan, 1.5 * (1.0 - imp), imp, BurstStyle::ShieldHit);
+            }
+        }
+    }
+
+    s.light(rattle_pos + Vec3::new(14.0, 8.0, 10.0), 75.0, Vec3::new(1.85, 0.92, 0.28));
+    s.light(raven_pos + Vec3::new(-12.0, 4.0, 10.0), 72.0, Vec3::new(0.35, 1.15, 1.95));
+    s
+}
+
+/// 36: Retribution — Uedama CONCORD Response
+/// Ganker swarm hammering an Obelisk freighter as CONCORD Marshal, Enforcer, and Pacifier warp in.
+pub fn retribution(u: f32) -> Scene {
+    let mut s = Scene {
+        camera: Viewpoint::new(
+            Vec3::new(118.0, 42.0, 154.0).lerp(Vec3::new(-70.0, 16.0, 148.0), u),
+            Vec3::new(4.0, -2.0, 0.0).lerp(Vec3::new(-8.0, 2.0, 4.0), u),
+            42.0,
+            -0.09 + 0.20 * u,
+        ),
+        sun: Vec3::new(-0.62, 0.38, 0.68),
+        sunlight: Vec3::new(6.8, 7.2, 7.9),
+        sun_glare: 0.68,
+        disc: 0.024,
+        spectral_type: "white",
+        ambient: Vec3::new(0.13, 0.21, 0.34),
+        bounce: Vec3::new(0.15, 0.24, 0.36),
+        fill_axis: Vec3::new(0.45, 0.22, -0.82),
+        sky: "c01",
+        sky_tint: Vec3::new(0.84, 0.98, 1.20),
+        sky_yaw: 0.42 + 0.02 * u,
+        stars: 0.85,
+        exposure: 1.08,
+        bloom: 0.172,
+        shadow_center: Vec3::new(0.0, 0.0, 0.0),
+        shadow_size: 145.0,
+        seconds: u * 43.0,
+        ..Default::default()
+    };
+
+    // Highsec terrestrial planet horizon below Uedama
+    s.planet(
+        "terra",
+        Vec3::new(-3650.0, -3380.0, -3280.0),
+        2720.0,
+        Vec3::new(0.18, 2.34 + 0.055 * u, 0.30),
+        Some(Vec3::new(0.04, 0.30, 0.68)),
+        Some(Vec3::new(0.54, 0.80, 1.00)),
+        0.74,
+    );
+
+    // Embattled Obelisk freighter lumbering across center
+    let obelisk_pos = Vec3::new(-14.0, -4.0, 0.0).lerp(Vec3::new(10.0, -2.0, 4.0), u);
+    let obelisk_dir = Vec3::new(24.0, 2.0, 4.0).normalize();
+    add_ship(
+        &mut s,
+        "obelisk",
+        obelisk_pos,
+        42.0,
+        obelisk_dir,
+        0.07 + 0.03 * (u * 5.0).sin(),
+        3.2,
+        0.24,
+    );
+
+    // 6x Gankers (2 Thorax, 2 Incursus, 2 Rifter) orbiting tightly around the Obelisk
+    let ganker_specs: [(&'static str, f32, f32, f32, f32, f32, bool); 6] = [
+        ("thorax", 11.5, 31.0, 0.35, 1.05, 8.0, true),
+        ("thorax", 11.0, 34.0, 2.45, 0.95, -9.0, true),
+        ("incursus", 5.8, 25.0, 1.25, 1.38, 12.0, true),
+        ("incursus", 5.6, 27.0, 4.10, 1.32, -11.0, true),
+        ("rifter", 5.8, 29.0, 5.15, 1.45, 5.0, false),
+        ("rifter", 5.5, 26.0, 3.20, 1.40, -5.0, false),
+    ];
+
+    let mut ganker_positions = [Vec3::ZERO; 6];
+    let green_blaster = Vec3::new(0.32, 1.42, 0.42);
+    let orange_blaster = Vec3::new(1.48, 0.62, 0.16);
+
+    for (i, &(hull, size, rad, ang0, speed, y_off, is_green)) in ganker_specs.iter().enumerate() {
+        let ang = ang0 + u * speed * 2.1;
+        let pos = obelisk_pos
+            + Vec3::new(
+                ang.cos() * rad,
+                y_off + 3.5 * (ang * 1.4).sin(),
+                ang.sin() * rad * 0.85,
+            );
+        let tangent = Vec3::new(-ang.sin(), 0.12 * (ang * 1.4).cos(), ang.cos() * 0.85).normalize();
+        ganker_positions[i] = pos;
+        add_ship(&mut s, hull, pos, size, tangent, -0.42, 3.8, 0.82);
+
+        // Blaster/autocannon hammering the Obelisk hull
+        let hit_pt = obelisk_pos
+            + Vec3::new(
+                (i as f32 - 2.5) * 4.5,
+                (y_off * 0.25).clamp(-4.0, 4.0),
+                if i % 2 == 0 { 4.8 } else { -4.8 },
+            );
+        let bolt_col = if is_green { green_blaster } else { orange_blaster };
+        let style = if is_green {
+            TracerStyle::Plasma
+        } else {
+            TracerStyle::Ballistic
+        };
+        for b in 0..3 {
+            let ph = (u * 8.2 + i as f32 * 0.19 + b as f32 * 0.333).fract();
+            let ht = (ph * 1.12).min(1.0);
+            let tt = (ht - 0.22).max(0.0);
+            s.tracer(
+                pos.lerp(hit_pt, ht),
+                pos.lerp(hit_pt, tt),
+                bolt_col,
+                if is_green { 0.34 } else { 0.22 },
+                2.5,
+                style,
+            );
+            if ph > 0.86 {
+                let imp = (ph - 0.86) / 0.14;
+                s.burst(
+                    hit_pt,
+                    4.2 + 2.0 * imp,
+                    bolt_col,
+                    1.55 * (1.0 - imp),
+                    imp,
+                    if is_green {
+                        BurstStyle::ShieldHit
+                    } else {
+                        BurstStyle::Explosion
+                    },
+                );
+            }
+        }
+    }
+
+    // CONCORD Response Force (Marshal, Enforcer, Pacifier) — invariant actor order!
+    // Smooth high-speed warp deceleration from deep space onto grid across u = 0.04..0.34.
+    let warp_in = smoothstep(0.04, 0.34, u);
+    let warp_rem = (1.0 - warp_in).powi(3);
+    let warp_axis = Vec3::new(-0.76, 0.42, -0.50).normalize();
+
+    let marshal_grid = Vec3::new(-48.0 + 10.0 * u, 20.0 - 4.0 * u, -24.0 + 12.0 * u);
+    let enforcer_grid = Vec3::new(-28.0 + 14.0 * u, 30.0 - 6.0 * u, 28.0 - 8.0 * u);
+    let pacifier_grid = Vec3::new(-56.0 + 18.0 * u, -10.0 + 8.0 * u, 26.0 - 6.0 * u);
+
+    let marshal_pos = marshal_grid + warp_axis * (440.0 * warp_rem);
+    let enforcer_pos = enforcer_grid + warp_axis * (480.0 * warp_rem);
+    let pacifier_pos = pacifier_grid + warp_axis * (410.0 * warp_rem);
+
+    let marshal_dir = (ganker_positions[0] - marshal_pos).normalize();
+    let enforcer_dir = (ganker_positions[2] - enforcer_pos).normalize();
+    let pacifier_dir = (ganker_positions[4] - pacifier_pos).normalize();
+
+    let concord_throttle = 0.38 + 0.62 * (1.0 - warp_in);
+    add_ship(&mut s, "marshal", marshal_pos, 22.0, marshal_dir, -0.14 + 0.08 * u, 5.2, concord_throttle);
+    add_ship(&mut s, "enforcer", enforcer_pos, 14.0, enforcer_dir, -0.22 + 0.12 * u, 5.0, concord_throttle);
+    add_ship(&mut s, "pacifier", pacifier_pos, 7.5, pacifier_dir, 0.24 - 0.18 * u, 4.9, concord_throttle);
+
+    // Warp arrival flash as CONCORD drops out of warp (u ∈ 0.18..0.40)
+    let arrival_env = smoothstep(0.16, 0.28, u) * (1.0 - smoothstep(0.30, 0.44, u));
+    if arrival_env > 0.01 {
+        let warp_col = Vec3::new(0.52, 0.92, 1.55);
+        s.burst_with_light(
+            marshal_pos,
+            24.0 * arrival_env,
+            warp_col,
+            2.6 * arrival_env,
+            u * 2.0,
+            BurstStyle::CynoFlare,
+            120.0,
+            1.1,
+        );
+        s.burst(
+            enforcer_pos,
+            16.0 * arrival_env,
+            warp_col,
+            2.2 * arrival_env,
+            u * 2.3 + 0.2,
+            BurstStyle::CynoFlare,
+        );
+        s.burst(
+            pacifier_pos,
+            12.0 * arrival_env,
+            warp_col,
+            2.0 * arrival_env,
+            u * 2.5 + 0.4,
+            BurstStyle::CynoFlare,
+        );
+    }
+
+    // Signature CONCORD Red/Blue Police Strobe Flashes + local lights
+    let strobe_wave = (u * TAU * 14.0).sin();
+    let red_strobe = strobe_wave.max(0.0).powf(1.5);
+    let blue_strobe = ((-strobe_wave).max(0.0)).powf(1.5);
+    let red_col = Vec3::new(2.2, 0.16, 0.14);
+    let blue_col = Vec3::new(0.16, 0.56, 2.35);
+
+    let strobe_hosts = [
+        (marshal_pos + Vec3::new(0.0, 5.2, 0.0), 4.4),
+        (enforcer_pos + Vec3::new(0.0, 3.6, 0.0), 3.2),
+        (pacifier_pos + Vec3::new(0.0, 2.2, 0.0), 2.4),
+    ];
+    for (idx, &(sp, rad)) in strobe_hosts.iter().enumerate() {
+        let (c, iv) = if idx % 2 == 0 {
+            if red_strobe > blue_strobe {
+                (red_col, red_strobe)
+            } else {
+                (blue_col, blue_strobe)
+            }
+        } else if blue_strobe > red_strobe {
+            (blue_col, blue_strobe)
+        } else {
+            (red_col, red_strobe)
+        };
+        s.burst(sp, rad, c, 2.1 * (0.25 + 0.75 * iv), u * 8.0 + idx as f32 * 0.3, BurstStyle::MuzzleFlash);
+    }
+    s.light(marshal_pos + Vec3::new(0.0, 7.0, 0.0), 68.0, red_col * (0.3 + 1.4 * red_strobe));
+    s.light(enforcer_pos + Vec3::new(0.0, 6.0, 0.0), 64.0, blue_col * (0.3 + 1.4 * blue_strobe));
+
+    // Precision white-blue CONCORD Laser execution beams once on grid (u > 0.28)
+    let engage = smoothstep(0.26, 0.36, u);
+    if engage > 0.01 {
+        let concord_beam = Vec3::new(0.74, 0.96, 1.55);
+        let pairings = [
+            (marshal_pos + marshal_dir * 10.0, ganker_positions[0], 0.32, 0.10),
+            (marshal_pos + marshal_dir * 10.0 + Vec3::new(0.0, -2.0, 0.0), ganker_positions[1], 0.26, 0.42),
+            (enforcer_pos + enforcer_dir * 6.5, ganker_positions[2], 0.22, 0.25),
+            (enforcer_pos + enforcer_dir * 6.5, ganker_positions[3], 0.19, 0.68),
+            (pacifier_pos + pacifier_dir * 3.8, ganker_positions[4], 0.16, 0.51),
+            (pacifier_pos + pacifier_dir * 3.8, ganker_positions[5], 0.15, 0.84),
+        ];
+        for (k, &(orig, dst, width, ph)) in pairings.iter().enumerate() {
+            let p = engage * (0.45 + 0.55 * cycle_pulse(u * 6.5 + ph, 0.78));
+            s.beam(orig, dst, concord_beam, 2.2 * p, width, 1.85, ph, BeamStyle::Laser);
+            s.burst(
+                dst,
+                5.4 + 2.4 * p,
+                concord_beam,
+                1.8 * p,
+                (u * 5.0 + ph).fract(),
+                BurstStyle::ShieldHit,
+            );
+            // Escalating ganker hull explosions under CONCORD punishment
+            let boom = cycle_pulse(u * 4.2 + k as f32 * 0.17, 0.42) * smoothstep(0.45, 0.78, u);
+            if boom > 0.05 {
+                s.burst(
+                    dst + Vec3::new(0.0, 1.0, 0.0),
+                    7.8 * boom,
+                    Vec3::new(1.55, 0.72, 0.22),
+                    2.6 * boom,
+                    (u * 3.2 + ph).fract(),
+                    BurstStyle::Explosion,
+                );
+            }
+        }
+    }
+
+    s.light(obelisk_pos + Vec3::new(0.0, 12.0, 18.0), 58.0, Vec3::new(0.85, 1.05, 0.72));
+    s
+}
+
+/// 37: Broadside — Syndicate Serpentis vs Mordu's Legion
+/// Steep-banking Serpentis Vindicator & Vigilant charging with blasters and emerald webs vs kiting Mordu fleet.
+pub fn broadside(u: f32) -> Scene {
+    let mut s = Scene {
+        camera: Viewpoint::new(
+            Vec3::new(86.0, 56.0, 152.0).lerp(Vec3::new(-72.0, -16.0, 146.0), u),
+            Vec3::new(2.0, 3.0, 0.0).lerp(Vec3::new(-4.0, 1.0, 2.0), u),
+            40.0,
+            0.15 - 0.28 * u,
+        ),
+        sun: Vec3::new(-0.68, 0.32, 0.22),
+        sunlight: Vec3::new(5.4, 5.8, 6.6),
+        sun_glare: 0.56,
+        disc: 0.020,
+        spectral_type: "blue",
+        ambient: Vec3::new(0.09, 0.14, 0.20),
+        bounce: Vec3::new(0.10, 0.20, 0.28),
+        fill_axis: Vec3::new(0.62, -0.34, 0.68),
+        sky: "j01",
+        sky_tint: Vec3::new(0.96, 1.12, 1.28),
+        sky_yaw: 0.14 + 0.03 * u,
+        stars: 1.78,
+        exposure: 1.09,
+        bloom: 0.175,
+        shadow_center: Vec3::new(0.0, 2.0, 0.0),
+        shadow_size: 145.0,
+        seconds: u * 41.0,
+        ..Default::default()
+    };
+
+    // Serpentis brawlers charging hard at steep bank angles
+    let vindi_pos = Vec3::new(-64.0, 14.0, -18.0).lerp(Vec3::new(-10.0, -4.0, 18.0), u);
+    let vindi_dir = Vec3::new(54.0, -18.0, 36.0).normalize();
+
+    let vigi_pos = Vec3::new(-46.0, -16.0, 12.0).lerp(Vec3::new(10.0, -18.0, 28.0), u);
+    let vigi_dir = Vec3::new(56.0, -2.0, 16.0).normalize();
+
+    add_ship(&mut s, "vindicator", vindi_pos, 28.0, vindi_dir, -0.46 + 0.10 * u, 4.4, 0.84);
+    add_ship(&mut s, "vigilant", vigi_pos, 15.5, vigi_dir, -0.54 + 0.14 * u, 4.3, 0.90);
+
+    // Mordu's Legion razor-flat kiters peeling gracefully across the starboard side
+    let barghest_pos = Vec3::new(40.0, 10.0, -24.0).lerp(Vec3::new(74.0, 14.0, 12.0), u);
+    let barghest_dir = Vec3::new(34.0, 4.0, 36.0).normalize();
+
+    let orthrus_pos = Vec3::new(26.0, 24.0, 14.0).lerp(Vec3::new(62.0, 26.0, -12.0), u);
+    let orthrus_dir = Vec3::new(36.0, 2.0, -26.0).normalize();
+
+    let garmur_pos = Vec3::new(18.0, -6.0, 36.0).lerp(Vec3::new(56.0, 8.0, 34.0), u)
+        + Vec3::new(0.0, 5.0 * (u * PI).sin(), 0.0);
+    let garmur_dir = Vec3::new(38.0, 14.0, -2.0).normalize();
+
+    add_ship(&mut s, "barghest", barghest_pos, 29.0, barghest_dir, 0.05, 4.6, 0.72);
+    add_ship(&mut s, "orthrus", orthrus_pos, 16.0, orthrus_dir, 0.07, 4.4, 0.86);
+    add_ship(&mut s, "garmur", garmur_pos, 7.2, garmur_dir, 0.12, 4.2, 0.94);
+
+    // Signature Serpentis Emerald Stasis Webifier Tethers (BeamStyle::Mining)
+    let web_emerald = Vec3::new(0.18, 1.42, 0.56);
+    let web_pulse1 = 0.72 + 0.28 * (u * TAU * 3.0).sin();
+    let web_pulse2 = 0.72 + 0.28 * (u * TAU * 3.0 + 1.9).sin();
+    s.beam(
+        vindi_pos + Vec3::new(6.0, 3.0, 2.0),
+        barghest_pos + Vec3::new(-4.0, -1.0, 1.0),
+        web_emerald,
+        1.55 * web_pulse1,
+        0.26,
+        0.95,
+        0.14,
+        BeamStyle::Mining,
+    );
+    s.beam(
+        vindi_pos + Vec3::new(5.0, 4.5, -1.0),
+        orthrus_pos + Vec3::new(-2.0, -1.5, 0.0),
+        web_emerald,
+        1.35 * web_pulse2,
+        0.22,
+        1.05,
+        0.48,
+        BeamStyle::Mining,
+    );
+    s.beam(
+        vigi_pos + Vec3::new(4.0, 1.5, 1.0),
+        garmur_pos,
+        Vec3::new(0.24, 1.48, 0.68),
+        1.25 * web_pulse1,
+        0.18,
+        1.15,
+        0.79,
+        BeamStyle::Mining,
+    );
+
+    // Blazing Serpentis Green Plasma Blaster Streams
+    let plasma_green = Vec3::new(0.34, 1.55, 0.42);
+    let blaster_runs = [
+        (vindi_pos + vindi_dir * 12.0 + Vec3::new(0.0, 2.5, 2.0), barghest_pos + Vec3::new(-5.0, 1.0, 2.0)),
+        (vindi_pos + vindi_dir * 12.0 + Vec3::new(0.0, -2.0, -2.0), barghest_pos + Vec3::new(-3.0, -2.0, -2.0)),
+        (vindi_pos + vindi_dir * 10.0 + Vec3::new(2.0, 3.0, 0.0), orthrus_pos),
+        (vigi_pos + vigi_dir * 7.0, orthrus_pos + Vec3::new(-1.0, -2.0, 1.0)),
+        (vigi_pos + vigi_dir * 7.0 + Vec3::new(0.0, -1.5, 1.5), garmur_pos),
+    ];
+    for (idx, &(from, to)) in blaster_runs.iter().enumerate() {
+        for j in 0..4 {
+            let ph = (u * 7.4 + idx as f32 * 0.18 + j as f32 * 0.25).fract();
+            let ht = (ph * 1.10).min(1.0);
+            let tt = (ht - 0.14).max(0.0);
+            s.tracer(
+                from.lerp(to, ht),
+                from.lerp(to, tt),
+                plasma_green,
+                0.38,
+                2.6,
+                TracerStyle::Plasma,
+            );
+            if ph < 0.12 {
+                s.burst(from, 2.8, plasma_green, 2.0 * (1.0 - ph / 0.12), ph, BurstStyle::MuzzleFlash);
+            } else if ph > 0.88 {
+                let imp = (ph - 0.88) / 0.12;
+                s.burst(to, 5.2, plasma_green, 1.65 * (1.0 - imp), imp, BurstStyle::ShieldHit);
+            }
+        }
+    }
+
+    // Mordu's Legion Long Cyan Missile Arcs curving back onto the Serpentis chargers
+    let mordu_cyan = Vec3::new(0.28, 0.98, 1.52);
+    let mordu_ice = Vec3::new(0.62, 1.18, 1.55);
+    for k in 0..10 {
+        let kf = k as f32;
+        let phase = u * 3.6 + kf / 10.0;
+        let lift = Vec3::new(
+            0.0,
+            16.0 * (kf * 1.1).cos() + 6.0,
+            22.0 * (kf * 1.7).sin(),
+        );
+        let origin = barghest_pos + Vec3::new(-4.0, 1.5 * kf.sin(), 4.5 * (kf * 0.8).cos());
+        let target = if k % 3 == 0 {
+            vigi_pos + Vec3::new(2.0, 1.5, 0.0)
+        } else {
+            vindi_pos + Vec3::new(4.0, 3.0 * kf.sin(), 2.5 * kf.cos())
+        };
+        emit_missile_arc(
+            &mut s,
+            origin,
+            target,
+            lift,
+            2.4,
+            1.8,
+            phase,
+            if k % 2 == 0 { mordu_cyan } else { mordu_ice },
+            0.42,
+            2.45,
+            mordu_cyan,
+        );
+    }
+    for k in 0..6 {
+        let kf = k as f32;
+        let phase = u * 4.2 + kf / 6.0 + 0.25;
+        let origin = if k % 2 == 0 { orthrus_pos } else { garmur_pos };
+        let target = if k % 2 == 0 { vindi_pos } else { vigi_pos };
+        let lift = Vec3::new(0.0, 14.0 - 24.0 * (k % 2) as f32, 14.0 * kf.cos());
+        emit_missile_arc(
+            &mut s,
+            origin,
+            target,
+            lift,
+            2.0,
+            2.1,
+            phase,
+            mordu_cyan,
+            0.32,
+            2.2,
+            mordu_ice,
+        );
+    }
+
+    s.light(vindi_pos + Vec3::new(10.0, 6.0, 10.0), 74.0, Vec3::new(0.24, 1.65, 0.52));
+    s.light(barghest_pos + Vec3::new(-12.0, 6.0, 12.0), 76.0, Vec3::new(0.26, 1.05, 1.75));
     s
 }

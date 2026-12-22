@@ -122,6 +122,17 @@ pub fn lookup_hull_spec(key: &str) -> Option<(&'static str, &'static str)> {
     })
 }
 
+/// Resolves either a base hull key (`"ab2"`) or a skinned key (`"ab2@sarum"`) into `(hull, faction)`.
+pub fn resolve_hull_spec(key: &str) -> Option<(&'static str, &str)> {
+    if let Some((base, skin)) = key.split_once('@') {
+        let (hull, default_fac) = lookup_hull_spec(base)?;
+        let fac = if skin.is_empty() { default_fac } else { skin };
+        Some((hull, fac))
+    } else {
+        lookup_hull_spec(key)
+    }
+}
+
 /// Maps EVE auxiliary texture/cubemap/mesh keys to their real `res:/` paths inside an EVE install.
 pub fn lookup_eve_resource(key: &str) -> Option<&'static str> {
     Some(match key {

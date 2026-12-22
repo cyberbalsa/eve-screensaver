@@ -6,9 +6,10 @@ mod scenes;
 mod settings;
 mod win;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use eve::EveInstall;
 use gfx::renderer::{Renderer, Studio};
@@ -63,6 +64,17 @@ fn main() {
     }
 }
 
+fn parse_seed_arg(args: &[String]) -> Result<Option<u64>> {
+    if let Some(pos) = args.iter().position(|a| a.eq_ignore_ascii_case("--seed")) {
+        let raw = args.get(pos + 1).context("Usage: --seed <N>")?;
+        let val = raw
+            .parse::<u64>()
+            .with_context(|| format!("Invalid --seed value '{raw}' (expected unsigned integer)"))?;
+        return Ok(Some(val));
+    }
+    Ok(None)
+}
+
 fn dispatch(args: &[String]) -> Result<()> {
     if args.iter().any(|a| a == "--help" || a == "-h") {
         let mut hulls = std::collections::HashSet::new();
@@ -77,15 +89,15 @@ fn dispatch(args: &[String]) -> Result<()> {
         println!(
             "EVE Screensaver — DirectX 11 PBR Screen Saver ({} scenes)\n\
              Usage:\n\
-               /s                           Run fullscreen screensaver on all monitors\n\
-               /c                           Open Settings dialog (choose EVE install folder & scenes)\n\
-               /p <hwnd>                    Run embedded preview inside Windows Screen Saver Properties\n\
-               --play [--shot N]            Run interactive windowed preview (Left/Right/Space/Esc)\n\
-               --traffic                    Preview the {}-scene Station Traffic playlist\n\
-               --battles                    Preview the {}-scene Fleet Battles playlist\n\
-               --capture <idx> <u> <out>    Render scene <idx> at progress <u> (0..1) to PNG\n\
-               --test-all-hulls             Verify all {} EVE SOF hulls & {} scenes load from EVE install\n\
-               --list-scenes                List all {} EVE Online scenes",
+               /s                                   Run fullscreen screensaver on all monitors\n\
+               /c                                   Open Settings dialog (choose EVE install folder & scenes)\n\
+               /p <hwnd>                            Run embedded preview inside Windows Screen Saver Properties\n\
+               --play [--shot N] [--seed N]         Run interactive windowed preview (Left/Right/Space/Esc)\n\
+               --traffic [--seed N]                 Preview the {}-scene Station Traffic playlist\n\
+               --battles [--seed N]                 Preview the {}-scene Fleet Battles playlist\n\
+               --capture <idx> <u> <out> [--seed N] Render scene <idx> at progress <u> (0..1) to PNG (seed 0 = canonical)\n\
+               --test-all-hulls                     Verify all {} EVE SOF hulls, SKINs & {} scenes load from EVE install\n\
+               --list-scenes                        List all {} EVE Online scenes",
             SHOTS.len(),
             PLAYLIST_STATION_TRAFFIC.len(),
             PLAYLIST_FLEET_BATTLES.len(),
@@ -112,30 +124,32 @@ fn dispatch(args: &[String]) -> Result<()> {
         return run_inspect_hull(key);
     }
 
+    let seed_override = parse_seed_arg(args)?;
+
     if let Some(pos) = args.iter().position(|a| a == "--capture") {
         let idx: usize = args
             .get(pos + 1)
-            .context("Usage: --capture <shot_idx> <u> <out.png>")?
+            .context("Usage: --capture <shot_idx> <u> <out.png> [--seed N]")?
             .parse()?;
         let u: f32 = args
             .get(pos + 2)
-            .context("Usage: --capture <shot_idx> <u> <out.png>")?
+            .context("Usage: --capture <shot_idx> <u> <out.png> [--seed N]")?
             .parse()?;
         let out = PathBuf::from(
             args.get(pos + 3)
-                .context("Usage: --capture <shot_idx> <u> <out.png>")?,
+                .context("Usage: --capture <shot_idx> <u> <out.png> [--seed N]")?,
         );
-        return run_capture(idx, u, &out);
+        return run_capture(idx, u, seed_override.unwrap_or(0), &out);
     }
 
     let settings = Settings::load();
 
     if let Some(parent_hwnd) = parse_preview_hwnd(args) {
-        return win::run(&settings, RunMode::Preview(parent_hwnd), None);
+        return win::run(&settings, RunMode::Preview(parent_hwnd), None, seed_override);
     }
 
     if args.iter().any(|a| a.eq_ignore_ascii_case("/s") || a.eq_ignore_ascii_case("-s")) {
-        return win::run(&settings, RunMode::Screensaver, None);
+        return win::run(&settings, RunMode::Screensaver, None, seed_override);
     }
 
     if args.iter().any(|a| a.eq_ignore_ascii_case("--traffic")) {
@@ -143,6 +157,7 @@ fn dispatch(args: &[String]) -> Result<()> {
             &settings,
             RunMode::Windowed,
             Some(PLAYLIST_STATION_TRAFFIC.to_vec()),
+            seed_override,
         );
     }
 
@@ -151,6 +166,7 @@ fn dispatch(args: &[String]) -> Result<()> {
             &settings,
             RunMode::Windowed,
             Some(PLAYLIST_FLEET_BATTLES.to_vec()),
+            seed_override,
         );
     }
 
@@ -165,7 +181,7 @@ fn dispatch(args: &[String]) -> Result<()> {
             o.rotate_left(s % SHOTS.len());
             o
         });
-        return win::run(&settings, RunMode::Windowed, order);
+        return win::run(&settings, RunMode::Windowed, order, seed_override);
     }
 
     // Default or `/c` (Windows passes `/c` or `/c:<hwnd>` or no args when user clicks Settings / Configure)
@@ -182,7 +198,7 @@ fn open_configured_eve() -> Result<Arc<EveInstall>> {
 fn run_test_all_hulls() -> Result<()> {
     let install = open_configured_eve()?;
     println!("Loaded EVE Online install ({} indexed resources)", install.len());
-    let studio = Studio::new(install)?;
+    let studio = Studio::new(install.clone())?;
     println!(
         "Loaded {} real EVE Online .sm_hi PBR shaders cleanly!",
         studio.eve_shaders.shaders.len()
@@ -190,7 +206,7 @@ fn run_test_all_hulls() -> Result<()> {
 
     let mut checked = std::collections::HashSet::new();
     for (idx, shot) in SHOTS.iter().enumerate() {
-        let scene = (shot.build)(0.35);
+        let scene = crate::scenes::build_shot(idx, 0.35, 0);
         for key in scene.required_assets() {
             if checked.insert(key.clone()) {
                 let asset = studio
@@ -212,10 +228,54 @@ fn run_test_all_hulls() -> Result<()> {
             }
         }
     }
+
+    let mut verified_skins = std::collections::HashSet::new();
+    for pool in crate::scenes::variant::all_skin_factions() {
+        for &skin in *pool {
+            if verified_skins.insert(skin) {
+                let fac_path = format!("res:/dx9/model/spaceobjectfactory/factions/{skin}.black");
+                if !install.exists(&fac_path) {
+                    bail!("Missing EVE SKIN faction resource '{fac_path}' (SKIN '{skin}')");
+                }
+            }
+        }
+    }
     println!(
-        "ALL {} unique EVE Online assets across all {} scenes loaded with ZERO errors!",
+        "Verified all {} EVE Online SKIN faction .black files exist in install!",
+        verified_skins.len()
+    );
+
+    const SAMPLE_SKINS: &[&str] = &[
+        "ab2@sarum",
+        "raven@caldarinavy",
+        "nyx@gallentenavy",
+        "ragnarok@justice",
+        "stratios@blackfriday_2023_soe",
+        "vigil@blackfriday_2021_triglavian",
+    ];
+    for &key in SAMPLE_SKINS {
+        let asset = studio
+            .assets
+            .get(key)
+            .with_context(|| format!("Failed loading skinned hull asset '{key}'"))?;
+        println!(
+            "  [OK] skin {:<36} verts={:<6} indices={:<7} sections={:<2} beacons={:<3} displays={:<2} tex={}",
+            key,
+            asset.vertex_count,
+            asset.index_count,
+            asset.sections.len(),
+            asset.beacon_count,
+            asset.displays.len(),
+            asset.textures.len()
+        );
+    }
+
+    println!(
+        "ALL {} unique EVE Online assets across all {} scenes + {} SKIN factions ({} sample hull@skin loads) verified with ZERO errors!",
         checked.len(),
-        SHOTS.len()
+        SHOTS.len(),
+        verified_skins.len(),
+        SAMPLE_SKINS.len()
     );
     Ok(())
 }
@@ -374,20 +434,34 @@ fn run_inspect_hull(key: &str) -> Result<()> {
     Ok(())
 }
 
-fn run_capture(shot_idx: usize, u: f32, out_path: &Path) -> Result<()> {
+static CAPTURE_SHOT: AtomicUsize = AtomicUsize::new(0);
+static CAPTURE_SEED: AtomicU64 = AtomicU64::new(0);
+
+fn build_capture_scene(u: f32) -> scenes::Scene {
+    crate::scenes::build_shot(
+        CAPTURE_SHOT.load(Ordering::SeqCst),
+        u,
+        CAPTURE_SEED.load(Ordering::SeqCst),
+    )
+}
+
+fn run_capture(shot_idx: usize, u: f32, seed: u64, out_path: &Path) -> Result<()> {
     let shot = SHOTS
         .get(shot_idx)
         .with_context(|| format!("Shot index {shot_idx} out of range (0..{})", SHOTS.len()))?;
     let install = open_configured_eve()?;
     let studio = Studio::new(install)?;
     let mut renderer = Renderer::new(&studio, 1600, 900, true)?;
-    renderer.capture_png(&studio, shot.build, u, out_path)?;
+    CAPTURE_SHOT.store(shot_idx, Ordering::SeqCst);
+    CAPTURE_SEED.store(seed, Ordering::SeqCst);
+    renderer.capture_png(&studio, build_capture_scene, u, out_path)?;
     println!(
-        "Captured scene {:02} '{}' ({}) at u={:.2} -> {}",
+        "Captured scene {:02} '{}' ({}) at u={:.2} (seed={}) -> {}",
         shot_idx,
         shot.name,
         shot.region,
         u,
+        seed,
         out_path.display()
     );
     Ok(())

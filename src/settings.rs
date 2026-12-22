@@ -69,6 +69,7 @@ pub struct Settings {
     pub quality: usize,
     pub independent: bool,
     pub shuffle: bool,
+    pub randomize: bool,
 }
 
 impl Default for Settings {
@@ -82,6 +83,7 @@ impl Default for Settings {
             quality: 1,
             independent: true,
             shuffle: false,
+            randomize: true,
         }
     }
 }

@@ -92,6 +92,7 @@ impl<'a> PortTraffic<'a> {
         let bend = (self.local * course).transform_vector3(Vec3::new(turn, 0.0, 0.0));
         self.scene.actors.push(Actor {
             mesh: hull,
+            skin: None,
             world,
             glow: 2.24 + power * 1.34,
             colour: Vec3::ONE,

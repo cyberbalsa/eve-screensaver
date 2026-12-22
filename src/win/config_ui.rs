@@ -49,6 +49,7 @@ const ID_INDEP_CHK: i32 = 111;
 const ID_PREVIEW_BTN: i32 = 112;
 const ID_SAVE_BTN: i32 = 113;
 const ID_CANCEL_BTN: i32 = 114;
+const ID_RANDOMIZE_CHK: i32 = 115;
 
 struct DialogState {
     settings: Settings,
@@ -61,6 +62,7 @@ struct DialogState {
     h_quality_cb: HWND,
     h_shuffle_chk: HWND,
     h_indep_chk: HWND,
+    h_randomize_cb: HWND,
     preview_requested: bool,
 }
 
@@ -191,6 +193,7 @@ fn collect_settings_from_ui(st: &DialogState) -> Settings {
         s.quality = qual_idx.min(QUALITY_NAMES.len() - 1);
         s.shuffle = SendMessageW(st.h_shuffle_chk, BM_GETCHECK, WPARAM(0), LPARAM(0)).0 != 0;
         s.independent = SendMessageW(st.h_indep_chk, BM_GETCHECK, WPARAM(0), LPARAM(0)).0 != 0;
+        s.randomize = SendMessageW(st.h_randomize_cb, BM_GETCHECK, WPARAM(0), LPARAM(0)).0 != 0;
 
         if s.collection == PLAYLIST_CUSTOM_INDEX {
             let mut sel = Vec::new();
@@ -354,7 +357,7 @@ pub fn show_settings_dialog() -> Result<()> {
             240,
             140,
             600,
-            640,
+            664,
             None,
             None,
             hinst,
@@ -459,17 +462,19 @@ pub fn show_settings_dialog() -> Result<()> {
     }
     unsafe { SendMessageW(h_quality_cb, CB_SETCURSEL, WPARAM(initial.quality), LPARAM(0)); }
 
-    let h_shuffle_chk = make_ctrl(w!("BUTTON"), "Shuffle scene order", WS_TABSTOP | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(BS_AUTOCHECKBOX as u32), Default::default(), 16, 512, 220, 22, ID_SHUFFLE_CHK, font_regular)?;
-    let h_indep_chk = make_ctrl(w!("BUTTON"), "Different scene on each monitor", WS_TABSTOP | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(BS_AUTOCHECKBOX as u32), Default::default(), 260, 512, 260, 22, ID_INDEP_CHK, font_regular)?;
+    let h_shuffle_chk = make_ctrl(w!("BUTTON"), "Shuffle scene order", WS_TABSTOP | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(BS_AUTOCHECKBOX as u32), Default::default(), 16, 510, 220, 22, ID_SHUFFLE_CHK, font_regular)?;
+    let h_indep_chk = make_ctrl(w!("BUTTON"), "Different scene on each monitor", WS_TABSTOP | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(BS_AUTOCHECKBOX as u32), Default::default(), 260, 510, 290, 22, ID_INDEP_CHK, font_regular)?;
+    let h_randomize_cb = make_ctrl(w!("BUTTON"), "Randomize ships & SKINs", WS_TABSTOP | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(BS_AUTOCHECKBOX as u32), Default::default(), 16, 536, 260, 22, ID_RANDOMIZE_CHK, font_regular)?;
     unsafe {
         SendMessageW(h_shuffle_chk, BM_SETCHECK, WPARAM(usize::from(initial.shuffle)), LPARAM(0));
         SendMessageW(h_indep_chk, BM_SETCHECK, WPARAM(usize::from(initial.independent)), LPARAM(0));
+        SendMessageW(h_randomize_cb, BM_SETCHECK, WPARAM(usize::from(initial.randomize)), LPARAM(0));
     }
 
     // Bottom buttons
-    make_ctrl(w!("BUTTON"), "Preview", WS_TABSTOP | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(BS_PUSHBUTTON as u32), Default::default(), 16, 556, 100, 30, ID_PREVIEW_BTN, font_regular)?;
-    make_ctrl(w!("BUTTON"), "Save", WS_TABSTOP | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(BS_DEFPUSHBUTTON as u32), Default::default(), 374, 556, 95, 30, ID_SAVE_BTN, font_bold)?;
-    make_ctrl(w!("BUTTON"), "Cancel", WS_TABSTOP | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(BS_PUSHBUTTON as u32), Default::default(), 479, 556, 95, 30, ID_CANCEL_BTN, font_regular)?;
+    make_ctrl(w!("BUTTON"), "Preview", WS_TABSTOP | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(BS_PUSHBUTTON as u32), Default::default(), 16, 576, 100, 30, ID_PREVIEW_BTN, font_regular)?;
+    make_ctrl(w!("BUTTON"), "Save", WS_TABSTOP | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(BS_DEFPUSHBUTTON as u32), Default::default(), 374, 576, 95, 30, ID_SAVE_BTN, font_bold)?;
+    make_ctrl(w!("BUTTON"), "Cancel", WS_TABSTOP | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(BS_PUSHBUTTON as u32), Default::default(), 479, 576, 95, 30, ID_CANCEL_BTN, font_regular)?;
 
     {
         let st = DialogState {
@@ -483,6 +488,7 @@ pub fn show_settings_dialog() -> Result<()> {
             h_quality_cb,
             h_shuffle_chk,
             h_indep_chk,
+            h_randomize_cb,
             preview_requested: false,
         };
         sync_listbox_from_collection(&st, initial.collection);
@@ -511,7 +517,7 @@ pub fn show_settings_dialog() -> Result<()> {
     };
 
     if let Some(preview_settings) = preview {
-        if let Err(e) = run(&preview_settings, RunMode::Windowed, None) {
+        if let Err(e) = run(&preview_settings, RunMode::Windowed, None, None) {
             show_error_box("EVE Screensaver Preview", &format!("{e:#}"));
         }
     }

@@ -44,7 +44,9 @@ Settings are stored in `%LOCALAPPDATA%\EveScreensaver\settings.json`.
 
 ## Features and configuration
 
-EVE Screensaver ships with 54 scenes grouped into four playlists (New Eden with all 54 scenes, Station traffic with 14 docking, stargate, and shipyard scenes, Capital & Fleet with 26 titan, mining, and exploration scenes, and Fleet battles with 14 capital clashes, Doomsday strikes, dreadbombs, and pirate raids) plus a custom scene picker. The Settings dialog lets you set scene duration (24, 40, 60, or 90 seconds), frame rate cap (30, 50, 60, 100, 120, or uncapped), render scale (Balanced, Native, or Supersampled), shuffle order, and multi-monitor mode.
+EVE Screensaver ships with 54 scenes grouped into four playlists (New Eden with all 54 scenes, Station traffic with 14 docking, stargate, and shipyard scenes, Capital & Fleet with 26 titan, mining, and exploration scenes, and Fleet battles with 14 capital clashes, Doomsday strikes, dreadbombs, and pirate raids) plus a custom scene picker. The Settings dialog lets you set scene duration (24, 40, 60, or 90 seconds), frame rate cap (30, 50, 60, 100, 120, or uncapped), render scale (Balanced, Native, or Supersampled), shuffle order, multi-monitor mode, and per-shot ship and SKIN randomization.
+
+When randomization is enabled (the default), each time a scene starts it rolls a deterministic per-shot seed that varies ships across same-faction peer classes, applies real EVE Online SKIN faction files from your local install (Imperial Navy, Sarum, Kador, Khanid, Caldari Navy, Kaalakiota, Ishukone, Federation Navy, Republic Fleet, Brutor, Black Friday, and pirate/Triglavian liveries), and shifts nebula orientation. Landmark stations, citadels, stargates, and Jita's regional sky stay intact.
 
 On multi-monitor setups, each display gets its own window, swap chain, and independent scene sequence by default, sharing one D3D11 device and EVE asset cache. Turning off independent monitors mirrors the same scene across all screens.
 
@@ -57,12 +59,12 @@ In windowed preview mode (`--play`, `--traffic`, or `--battles`), press Left or 
 | `/s` | Run fullscreen screensaver across all monitors |
 | `/c` | Open the Settings dialog |
 | `/p <hwnd>` | Run embedded thumbnail preview in Windows Screen Saver Properties |
-| `--play [--shot N]` | Open interactive windowed preview (optionally starting at scene `N`) |
-| `--traffic` | Open windowed preview restricted to the 14-scene Station traffic playlist |
-| `--battles` | Open windowed preview restricted to the 14-scene Fleet battles playlist |
+| `--play [--shot N] [--seed S]` | Open interactive windowed preview (optionally starting at scene `N` or pinned seed `S`) |
+| `--traffic [--seed S]` | Open windowed preview restricted to the 14-scene Station traffic playlist |
+| `--battles [--seed S]` | Open windowed preview restricted to the 14-scene Fleet battles playlist |
 | `--list-scenes` | Print all 54 scene indices, names, and regions |
-| `--test-all-hulls` | Load all EVE `.sm_hi` shaders and verify all unique EVE assets across all 54 scenes |
-| `--capture <idx> <u> <out.png>` | Render scene `<idx>` at normalized time `<u>` (`0.0` to `1.0`) to a PNG |
+| `--test-all-hulls` | Load all EVE `.sm_hi` shaders, verify all unique assets across all 54 scenes, and validate all SKIN factions |
+| `--capture <idx> <u> <out.png> [--seed S]` | Render scene `<idx>` at normalized time `<u>` (`0.0` to `1.0`) to a PNG (seed `0` = canonical) |
 
 ## Build from source
 

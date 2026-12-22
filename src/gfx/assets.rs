@@ -12,8 +12,8 @@ use crate::eve::EveInstall;
 use crate::eve::dds::{upload_dds, upload_png};
 use crate::eve::gr2::parse_gr2;
 use crate::eve::sof::{
-    ChildFxSection, DisplaySet, EveVertex, SofSection, build_sof_hull, lookup_eve_resource,
-    lookup_hull_spec,
+    ChildFxSection, DisplaySet, EveVertex, SOF_ROOT, SofSection, build_sof_hull,
+    lookup_eve_resource, lookup_hull_spec, resolve_hull_spec,
 };
 
 #[repr(C)]
@@ -114,8 +114,15 @@ impl AssetStore {
     }
 
     fn load_uncached(&self, id: &str) -> Result<GpuAsset> {
-        if let Some((hull, faction)) = lookup_hull_spec(id) {
-            return self.load_sof_hull(hull, faction);
+        if let Some((hull, faction)) = resolve_hull_spec(id) {
+            let fac_path = format!("{SOF_ROOT}factions/{faction}.black");
+            let chosen = if self.install.exists(&fac_path) {
+                faction
+            } else {
+                let base = id.split_once('@').map(|(b, _)| b).unwrap_or(id);
+                lookup_hull_spec(base).map(|(_, f)| f).unwrap_or(faction)
+            };
+            return self.load_sof_hull(hull, chosen);
         }
 
         let res_path = lookup_eve_resource(id)

@@ -4,7 +4,7 @@ EVE Screensaver is a self-contained Rust + Direct3D 11 application organized int
 
 - `src/eve/`: Pure-Rust readers for EVE Online's on-disk asset formats.
 - `src/gfx/`: Direct3D 11 device, shader loader, asset cache, and HDR multi-pass renderer.
-- `src/scenes/`: 54 EVE Online scenes (`shots.rs`, `battles_fleet.rs`, `battles_ops.rs`, `spectacles.rs`) and station/fighter traffic choreography (`traffic.rs`).
+- `src/scenes/`: 54 EVE Online scenes organized by category (`battles.rs`, `stations.rs`, `capitals.rs`, `patrols.rs`), scene registry (`shots.rs`), deterministic ship/SKIN randomization (`variant.rs`), and traffic choreography (`traffic.rs`).
 - `src/win/` and `src/settings.rs`: Windows screensaver host (`/s`, `/p`, `/c`), multi-monitor management, Win32 Settings dialog, and JSON configuration persistence.
 
 ## EVE Online runtime asset loading (`src/eve/`)
@@ -50,7 +50,14 @@ EVE Screensaver never extracts or redistributes EVE files. At startup, `EveInsta
 
 ## Scenes (`src/scenes/`)
 
-All 54 scenes are registered in `src/scenes/shots.rs` (with scenes `24..53` organized across `battles_fleet.rs`, `battles_ops.rs`, and `spectacles.rs`), paired with cubic Bezier station and fighter lanes in `src/scenes/traffic.rs`:
+All 54 scenes are registered in `src/scenes/shots.rs` and split into four category modules:
+
+- `src/scenes/battles.rs`: 14 Fleet Battles & Skirmishes (`24..37`)
+- `src/scenes/stations.rs`: 15 Stations, Citadels, Stargates, Trade Hubs & Drydocks
+- `src/scenes/capitals.rs`: 12 Titans, Supercarriers, Dreadnoughts & Fleet Operations
+- `src/scenes/patrols.rs`: 13 Patrols, Convoys, Exploration & Deep-Space Vistas
+- `src/scenes/variant.rs`: Deterministic per-shot randomization (`build_shot(idx, u, seed)`). Non-zero seeds roll role-coherent peer hull swaps, apply real EVE Online SKIN factions via `"hull@skin"` resolution in `src/eve/sof.rs` and `src/gfx/assets.rs` (falling back to base livery if a SKIN is missing), and shift nebula yaw while keeping actor order invariant across `u ∈ [0..1]` for TAA.
+- `src/scenes/traffic.rs`: Cubic Bezier station and fighter lanes.
 
 | # | Scene | Region / Subject |
 |---|---|---|

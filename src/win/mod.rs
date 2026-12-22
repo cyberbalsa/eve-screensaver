@@ -199,6 +199,16 @@ struct ScreenTarget {
     shot_elapsed: f32,
     dissolve: f32,
     preloaded_for: usize,
+    cur_seed: u64,
+    next_seed: u64,
+}
+
+fn draw_seed(enabled: bool) -> u64 {
+    if enabled {
+        rand::random::<u64>().max(1)
+    } else {
+        0
+    }
 }
 
 fn render_dimensions(out_w: u32, out_h: u32, quality: usize, preview: bool) -> (u32, u32) {
@@ -215,7 +225,12 @@ fn render_dimensions(out_w: u32, out_h: u32, quality: usize, preview: bool) -> (
     (rw, rh)
 }
 
-pub fn run(settings: &Settings, mode: RunMode, override_order: Option<Vec<usize>>) -> Result<()> {
+pub fn run(
+    settings: &Settings,
+    mode: RunMode,
+    override_order: Option<Vec<usize>>,
+    seed_override: Option<u64>,
+) -> Result<()> {
     enable_dpi_awareness();
 
     let Some(eve_root) = resolve_eve_cache_root(Path::new(&settings.eve_path)) else {
@@ -256,6 +271,7 @@ pub fn run(settings: &Settings, mode: RunMode, override_order: Option<Vec<usize>
         .unwrap_or_else(|| settings.order());
 
     let duration_secs = settings.length.max(10) as f32;
+    let randomize_enabled = settings.randomize && seed_override != Some(0);
     let mut targets: Vec<ScreenTarget> = Vec::new();
     match mode {
         RunMode::Screensaver => {
@@ -308,6 +324,8 @@ pub fn run(settings: &Settings, mode: RunMode, override_order: Option<Vec<usize>
                     shot_elapsed: initial_elapsed,
                     dissolve: 0.0,
                     preloaded_for: usize::MAX,
+                    cur_seed: seed_override.unwrap_or_else(|| draw_seed(randomize_enabled)),
+                    next_seed: draw_seed(randomize_enabled),
                 });
             }
             unsafe {
@@ -353,6 +371,8 @@ pub fn run(settings: &Settings, mode: RunMode, override_order: Option<Vec<usize>
                 shot_elapsed: 0.0,
                 dissolve: 0.0,
                 preloaded_for: usize::MAX,
+                cur_seed: seed_override.unwrap_or_else(|| draw_seed(randomize_enabled)),
+                next_seed: draw_seed(randomize_enabled),
             });
         }
         RunMode::Windowed => {
@@ -395,6 +415,8 @@ pub fn run(settings: &Settings, mode: RunMode, override_order: Option<Vec<usize>
                 shot_elapsed: 0.0,
                 dissolve: 0.0,
                 preloaded_for: usize::MAX,
+                cur_seed: seed_override.unwrap_or_else(|| draw_seed(randomize_enabled)),
+                next_seed: draw_seed(randomize_enabled),
             });
         }
     }
@@ -470,12 +492,18 @@ pub fn run(settings: &Settings, mode: RunMode, override_order: Option<Vec<usize>
                 target.cursor = (target.cursor + 1) % target.playlist.len();
                 target.shot_elapsed = 0.0;
                 target.dissolve = 1.0;
+                target.cur_seed = draw_seed(randomize_enabled);
+                target.next_seed = draw_seed(randomize_enabled);
+                target.preloaded_for = usize::MAX;
                 changed_shot = true;
             } else if step_prev {
                 target.renderer.swap_buffers();
                 target.cursor = (target.cursor + target.playlist.len() - 1) % target.playlist.len();
                 target.shot_elapsed = 0.0;
                 target.dissolve = 1.0;
+                target.cur_seed = draw_seed(randomize_enabled);
+                target.next_seed = draw_seed(randomize_enabled);
+                target.preloaded_for = usize::MAX;
                 changed_shot = true;
             } else {
                 target.shot_elapsed += dt;
@@ -484,6 +512,9 @@ pub fn run(settings: &Settings, mode: RunMode, override_order: Option<Vec<usize>
                     target.cursor = (target.cursor + 1) % target.playlist.len();
                     target.shot_elapsed = 0.0;
                     target.dissolve = 1.0;
+                    target.cur_seed = target.next_seed;
+                    target.next_seed = draw_seed(randomize_enabled);
+                    target.preloaded_for = usize::MAX;
                     changed_shot = true;
                 }
             }
@@ -505,7 +536,7 @@ pub fn run(settings: &Settings, mode: RunMode, override_order: Option<Vec<usize>
             // Background preload the next scene's EVE assets halfway through the current shot
             if target.shot_elapsed > duration_secs * 0.45 && target.preloaded_for != next_idx {
                 target.preloaded_for = next_idx;
-                let keys = (SHOTS[next_idx].build)(0.0).required_assets();
+                let keys = crate::scenes::build_shot(next_idx, 0.0, target.next_seed).required_assets();
                 let assets = studio.assets.clone();
                 std::thread::spawn(move || {
                     assets.preload_keys(&keys);
@@ -521,7 +552,7 @@ pub fn run(settings: &Settings, mode: RunMode, override_order: Option<Vec<usize>
             }
 
             let u = (target.shot_elapsed / duration_secs).clamp(0.0, 1.0);
-            let scene = (SHOTS[cur_idx].build)(u);
+            let scene = crate::scenes::build_shot(cur_idx, u, target.cur_seed);
             target
                 .renderer
                 .render_scene(&studio, &scene, false)
@@ -555,10 +586,10 @@ pub fn run(settings: &Settings, mode: RunMode, override_order: Option<Vec<usize>
             for target in &targets {
                 let cur_idx = target.playlist[target.cursor] % SHOTS.len();
                 let next_idx = target.playlist[(target.cursor + 1) % target.playlist.len()] % SHOTS.len();
-                for k in (SHOTS[cur_idx].build)(0.0).required_assets() {
+                for k in crate::scenes::build_shot(cur_idx, 0.0, target.cur_seed).required_assets() {
                     keep.insert(k);
                 }
-                for k in (SHOTS[next_idx].build)(0.0).required_assets() {
+                for k in crate::scenes::build_shot(next_idx, 0.0, target.next_seed).required_assets() {
                     keep.insert(k);
                 }
             }

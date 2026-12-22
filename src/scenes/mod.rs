@@ -1,10 +1,13 @@
-pub mod battles_fleet;
-pub mod battles_ops;
+pub mod battles;
+pub mod capitals;
+pub mod patrols;
 pub mod shots;
-pub mod spectacles;
+pub mod stations;
 pub mod traffic;
+pub mod variant;
 
 use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
+use std::borrow::Cow;
 use std::collections::HashSet;
 
 #[derive(Clone, Copy, Debug)]
@@ -65,6 +68,7 @@ impl Viewpoint {
 #[derive(Clone, Debug)]
 pub struct Actor {
     pub mesh: &'static str,
+    pub skin: Option<&'static str>,
     pub world: Mat4,
     pub glow: f32,
     pub colour: Vec3,
@@ -72,6 +76,16 @@ pub struct Actor {
     pub surface: Option<&'static str>,
     pub throttle: f32,
     pub bend: Vec3,
+}
+
+impl Actor {
+    /// Returns `"mesh"` or `"mesh@skin"` for GPU asset lookup & preloading.
+    pub fn asset_key(&self) -> Cow<'static, str> {
+        match self.skin {
+            Some(skin) if !skin.is_empty() => Cow::Owned(format!("{}@{skin}", self.mesh)),
+            _ => Cow::Borrowed(self.mesh),
+        }
+    }
 }
 
 pub const MAX_LOCAL_LIGHTS: usize = 12;
@@ -246,6 +260,7 @@ impl Scene {
         let world = Mat4::from_translation(pos) * euler_yxz(rot) * Mat4::from_scale(scale);
         self.actors.push(Actor {
             mesh,
+            skin: None,
             world,
             glow,
             colour: tint,
@@ -273,6 +288,7 @@ impl Scene {
         let world = Mat4::from_translation(center) * euler_yxz(rot) * Mat4::from_scale(Vec3::splat(radius));
         self.actors.push(Actor {
             mesh: "sphere",
+            skin: None,
             world,
             glow: brightness,
             colour: tint.unwrap_or(Vec3::ONE),
@@ -437,7 +453,7 @@ impl Scene {
             set.insert("pulse".to_string());
         }
         for a in &self.actors {
-            set.insert(a.mesh.to_string());
+            set.insert(a.asset_key().into_owned());
             if matches!(
                 a.mesh,
                 "jita" | "keepstar" | "fortizar" | "astrahus" | "tatara" | "athanor" | "port1" | "port9" | "as7"
@@ -471,4 +487,13 @@ pub struct Shot {
     pub name: &'static str,
     pub region: &'static str,
     pub build: fn(f32) -> Scene,
+}
+
+/// Builds scene `idx` at progress `u` (`0..1`) and applies deterministic per-shot randomization
+/// when `seed != 0` (EVE SKINs, peer hull swaps, and subtle sky variety).
+pub fn build_shot(idx: usize, u: f32, seed: u64) -> Scene {
+    let shot_idx = idx % shots::SHOTS.len();
+    let mut scene = (shots::SHOTS[shot_idx].build)(u);
+    variant::apply_scene_variant(&mut scene, shot_idx, seed);
+    scene
 }

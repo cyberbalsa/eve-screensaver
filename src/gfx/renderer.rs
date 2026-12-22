@@ -470,10 +470,10 @@ impl Renderer {
         };
         update_cbuffer(ctx, &studio.cb_camera, &cam_cb);
 
-        // Fetch GPU assets for all actors (missing assets fail gracefully or return error)
+        // Fetch GPU assets for all actors (supports `"hull"` and `"hull@skin"` keys)
         let mut actor_assets: Vec<Option<Arc<GpuAsset>>> = Vec::with_capacity(scene.actors.len());
         for a in &scene.actors {
-            actor_assets.push(studio.assets.get(a.mesh).ok());
+            actor_assets.push(studio.assets.get(&a.asset_key()).ok());
         }
 
         // Fixed scene assets
