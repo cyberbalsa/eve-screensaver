@@ -1,6 +1,6 @@
 # Architecture
 
-Sidereal is a self-contained Rust + Direct3D 11 application organized into four top-level modules:
+EVE Screensaver is a self-contained Rust + Direct3D 11 application organized into four top-level modules:
 
 - `src/eve/`: Pure-Rust readers for EVE Online's on-disk asset formats.
 - `src/gfx/`: Direct3D 11 device, shader loader, asset cache, and HDR multi-pass renderer.
@@ -9,7 +9,7 @@ Sidereal is a self-contained Rust + Direct3D 11 application organized into four 
 
 ## EVE Online runtime asset loading (`src/eve/`)
 
-Sidereal never extracts or redistributes EVE files. At startup, `EveInstall::open` (`src/eve/mod.rs`) indexes `tq/resfileindex.txt` and `tq/resfileindex_Windows.txt` (over 140,000 `res:/...` paths) into an in-memory map pointing directly at hashed files inside `ResFiles/`.
+EVE Screensaver never extracts or redistributes EVE files. At startup, `EveInstall::open` (`src/eve/mod.rs`) indexes `tq/resfileindex.txt` and `tq/resfileindex_Windows.txt` (over 140,000 `res:/...` paths) into an in-memory map pointing directly at hashed files inside `ResFiles/`.
 
 ### Parsers
 

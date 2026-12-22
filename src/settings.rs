@@ -61,7 +61,7 @@ impl Settings {
         let base = std::env::var_os("LOCALAPPDATA")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("."));
-        base.join("Sidereal")
+        base.join("EveScreensaver")
     }
 
     pub fn file_path() -> PathBuf {

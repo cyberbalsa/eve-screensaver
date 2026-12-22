@@ -44,7 +44,7 @@ impl Viewpoint {
         Mat4::from_rotation_z(self.roll) * Mat4::look_at_rh(self.eye, self.target, Vec3::Y)
     }
 
-    /// Reverse-Z infinite far plane projection matching Sidereal's `Viewpoint.Projection`.
+    /// Reverse-Z infinite far plane projection.
     pub fn projection(&self, aspect: f32, shift: Vec2) -> Mat4 {
         let half_fov = (self.field * std::f32::consts::PI / 360.0
             * (1.55 / aspect).max(1.0).powf(0.64))

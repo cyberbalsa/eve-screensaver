@@ -167,7 +167,7 @@ impl AssetStore {
                     .collect();
 
                 let indices: Vec<u32> = if id == "wake" {
-                    // Retain the camera-facing strip of every trail segment (matching EVE/Sidereal)
+                    // Retain the camera-facing strip of every trail segment
                     let mut out = Vec::with_capacity(mesh.indices.len());
                     for tri in mesh.indices.chunks_exact(3) {
                         let y0 = mesh.positions[tri[0] as usize][1];

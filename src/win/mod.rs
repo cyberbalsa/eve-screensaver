@@ -221,7 +221,7 @@ pub fn run(settings: &Settings, mode: RunMode, override_order: Option<Vec<usize>
     let Some(eve_root) = resolve_eve_cache_root(Path::new(&settings.eve_path)) else {
         bail!(
             "Could not find a valid EVE Online installation at '{}'.\n\
-             Open Sidereal Settings (/c) and select your EVE Online folder (the folder containing ResFiles and tq).",
+             Open EVE Screensaver Settings (/c) and select your EVE Online folder (the folder containing ResFiles and tq).",
             settings.eve_path
         );
     };
@@ -238,7 +238,7 @@ pub fn run(settings: &Settings, mode: RunMode, override_order: Option<Vec<usize>
     GRACE_ACTIVE.store(true, Ordering::SeqCst);
 
     let hinst = unsafe { GetModuleHandleW(None)? };
-    let cls_name = w!("SiderealEveScreenSaverClass");
+    let cls_name = w!("EveScreensaverWindowClass");
     let wc = WNDCLASSW {
         style: CS_HREDRAW | CS_VREDRAW,
         lpfnWndProc: Some(wnd_proc),
@@ -266,7 +266,7 @@ pub fn run(settings: &Settings, mode: RunMode, override_order: Option<Vec<usize>
                     CreateWindowExW(
                         WS_EX_TOPMOST,
                         cls_name,
-                        w!("Sidereal"),
+                        w!("EVE Screensaver"),
                         WS_POPUP | WS_VISIBLE,
                         m.x,
                         m.y,
@@ -326,7 +326,7 @@ pub fn run(settings: &Settings, mode: RunMode, override_order: Option<Vec<usize>
                 CreateWindowExW(
                     Default::default(),
                     cls_name,
-                    w!("Sidereal Preview"),
+                    w!("EVE Screensaver Preview"),
                     WS_CHILD | WS_VISIBLE,
                     0,
                     0,
@@ -362,7 +362,7 @@ pub fn run(settings: &Settings, mode: RunMode, override_order: Option<Vec<usize>
                 CreateWindowExW(
                     Default::default(),
                     cls_name,
-                    w!("Sidereal — EVE Online"),
+                    w!("EVE Screensaver"),
                     WS_OVERLAPPEDWINDOW | WS_VISIBLE,
                     120,
                     80,
@@ -419,7 +419,7 @@ pub fn run(settings: &Settings, mode: RunMode, override_order: Option<Vec<usize>
         if let Some(t) = targets.first() {
             let s = &SHOTS[t.playlist[t.cursor] % SHOTS.len()];
             let title = wide(&format!(
-                "Sidereal — {} ({})  [←/→ Scene · Space Pause · Esc Exit]",
+                "EVE Screensaver — {} ({})  [←/→ Scene · Space Pause · Esc Exit]",
                 s.name, s.region
             ));
             unsafe {
@@ -494,7 +494,7 @@ pub fn run(settings: &Settings, mode: RunMode, override_order: Option<Vec<usize>
             if changed_shot && mode == RunMode::Windowed {
                 let s = &SHOTS[cur_idx];
                 let title = wide(&format!(
-                    "Sidereal — {} ({})  [←/→ Scene · Space Pause · Esc Exit]",
+                    "EVE Screensaver — {} ({})  [←/→ Scene · Space Pause · Esc Exit]",
                     s.name, s.region
                 ));
                 unsafe {

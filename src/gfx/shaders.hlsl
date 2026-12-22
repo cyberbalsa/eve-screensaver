@@ -1,4 +1,4 @@
-// Auxiliary Direct3D 11 HLSL shaders for Sidereal (EVE Online Edition).
+// Auxiliary Direct3D 11 HLSL shaders for EVE Screensaver.
 // Note: Ship & station PBR surfaces are rendered by EVE Online's REAL compiled `.sm_hi` DXBC shaders!
 // This file handles: depth/shadow prepass, screen-space shadow+SSAO feeding EVE's `.sm_hi` shaders,
 // sRGB->linear HDR hull compositing + local lights, EVE cubemap skybox & sun photosphere,

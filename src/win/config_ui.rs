@@ -247,7 +247,7 @@ unsafe extern "system" fn cfg_wnd_proc(
                         let new_s = collect_settings_from_ui(st);
                         if let Err(e) = new_s.save() {
                             drop(guard);
-                            show_error_box("Sidereal Settings", &format!("Failed to save settings: {e}"));
+                            show_error_box("EVE Screensaver Settings", &format!("Failed to save settings: {e}"));
                             return LRESULT(0);
                         }
                         st.settings = new_s;
@@ -278,7 +278,7 @@ pub fn show_settings_dialog() -> Result<()> {
     let initial = Settings::load();
 
     let hinst = unsafe { GetModuleHandleW(None)? };
-    let cls = w!("SiderealEveConfigDialog");
+    let cls = w!("EveScreensaverConfigDialog");
     let wc = WNDCLASSW {
         style: CS_HREDRAW | CS_VREDRAW,
         lpfnWndProc: Some(cfg_wnd_proc),
@@ -333,7 +333,7 @@ pub fn show_settings_dialog() -> Result<()> {
         CreateWindowExW(
             Default::default(),
             cls,
-            w!("Sidereal — EVE Online Screen Saver Settings"),
+            w!("EVE Screensaver Settings"),
             WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
             240,
             140,
@@ -492,7 +492,7 @@ pub fn show_settings_dialog() -> Result<()> {
 
     if let Some(preview_settings) = preview {
         if let Err(e) = run(&preview_settings, RunMode::Windowed, None) {
-            show_error_box("Sidereal Preview", &format!("{e:#}"));
+            show_error_box("EVE Screensaver Preview", &format!("{e:#}"));
         }
     }
 

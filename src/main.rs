@@ -56,7 +56,7 @@ fn main() {
             eprintln!("ERROR: {err:#}");
             std::process::exit(1);
         } else {
-            show_error_box("Sidereal — EVE Online", &format!("{err:#}"));
+            show_error_box("EVE Screensaver", &format!("{err:#}"));
         }
     }
 }
@@ -64,7 +64,7 @@ fn main() {
 fn dispatch(args: &[String]) -> Result<()> {
     if args.iter().any(|a| a == "--help" || a == "-h") {
         println!(
-            "Sidereal — EVE Online DirectX 11 PBR Screen Saver\n\
+            "EVE Screensaver — DirectX 11 PBR Screen Saver\n\
              Usage:\n\
                /s                           Run fullscreen screensaver on all monitors\n\
                /c                           Open Settings dialog (choose EVE install folder & scenes)\n\

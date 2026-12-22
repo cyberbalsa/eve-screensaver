@@ -1,8 +1,8 @@
-# Sidereal
+# EVE Screensaver
 
-Sidereal is a Windows screensaver written in Rust and Direct3D 11 that renders 24 EVE Online scenes directly from a local EVE Online installation. It parses CCP's `.black` Space Object Factory files, Granny2 `.gr2` meshes, `.dds` textures and cubemaps, and EVE's own compiled `.sm_hi` DirectX 11 PBR shaders at runtime.
+EVE Screensaver is a Windows screensaver written in Rust and Direct3D 11 that renders 24 EVE Online scenes directly from a local EVE Online installation. It parses CCP's `.black` Space Object Factory files, Granny2 `.gr2` meshes, `.dds` textures and cubemaps, and EVE's own compiled `.sm_hi` DirectX 11 PBR shaders at runtime.
 
-No EVE Online files are stored in this repository or bundled in `Sidereal.scr`. Every ship, station, planet, nebula cubemap, and shader is read on demand from your EVE Online SharedCache directory.
+No EVE Online files are stored in this repository or bundled in `EveScreensaver.scr`. Every ship, station, planet, nebula cubemap, and shader is read on demand from your EVE Online SharedCache directory.
 
 ![Jita IV-4 Caldari Navy Assembly Plant undock with ship traffic and station lights](docs/screenshots/jita-undock.png)
 
@@ -27,16 +27,16 @@ No EVE Online files are stored in this repository or bundled in `Sidereal.scr`. 
 
 ## Install
 
-1. Download `Sidereal.scr` from the [Releases](https://github.com/cyberbalsa/sidereal/releases) page.
-2. Right-click `Sidereal.scr` and select Install, or copy it into `C:\Windows\System32\`.
-3. Open Windows Screen Saver Settings, select Sidereal, and click Settings.
-4. Confirm the detected EVE Online folder or browse to your install directory. Sidereal checks `E:\EVE`, `C:\EVE`, `%LOCALAPPDATA%\CCP\EVE\SharedCache`, and common Steam paths on first launch.
+1. Download `EveScreensaver.scr` from the [Releases](https://github.com/cyberbalsa/eve-screensaver/releases) page.
+2. Right-click `EveScreensaver.scr` and select Install, or copy it into `C:\Windows\System32\`.
+3. Open Windows Screen Saver Settings, select EVE Screensaver, and click Settings.
+4. Confirm the detected EVE Online folder or browse to your install directory. EVE Screensaver checks `E:\EVE`, `C:\EVE`, `%LOCALAPPDATA%\CCP\EVE\SharedCache`, and common Steam paths on first launch.
 
-Settings are stored in `%LOCALAPPDATA%\Sidereal\settings.json`.
+Settings are stored in `%LOCALAPPDATA%\EveScreensaver\settings.json`.
 
 ## Features and configuration
 
-Sidereal ships with 24 scenes grouped into three playlists (New Eden with all 24 scenes, Station traffic with 10 docking and yard scenes, and Capital & Fleet with 14 titan, supercarrier, and patrol scenes) plus a custom scene picker. The Settings dialog lets you set scene duration (24, 40, 60, or 90 seconds), frame rate cap (30, 50, 60, 100, 120, or uncapped), render scale (Balanced, Native, or Supersampled), shuffle order, and multi-monitor mode.
+EVE Screensaver ships with 24 scenes grouped into three playlists (New Eden with all 24 scenes, Station traffic with 10 docking and yard scenes, and Capital & Fleet with 14 titan, supercarrier, and patrol scenes) plus a custom scene picker. The Settings dialog lets you set scene duration (24, 40, 60, or 90 seconds), frame rate cap (30, 50, 60, 100, 120, or uncapped), render scale (Balanced, Native, or Supersampled), shuffle order, and multi-monitor mode.
 
 On multi-monitor setups, each display gets its own window, swap chain, and independent scene sequence by default, sharing one D3D11 device and EVE asset cache. Turning off independent monitors mirrors the same scene across all screens.
 
@@ -63,7 +63,7 @@ Requires the Rust toolchain (`x86_64-pc-windows-msvc`) on Windows:
 .\build.ps1
 ```
 
-This compiles the release binary and copies it to `Release\Sidereal.scr` (about 1.3 MB, no external DLLs). Pass `-Play` to launch a windowed preview right after building, or `-Settings` to open the configuration dialog.
+This compiles the release binary and copies it to `Release\EveScreensaver.scr` (about 1.3 MB, no external DLLs). Pass `-Play` to launch a windowed preview right after building, or `-Settings` to open the configuration dialog.
 
 For internals on the EVE file parsers, DX11 pass structure, and Carbon SOF parity details, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). For third-party notices, see [CREDITS.md](CREDITS.md).
 

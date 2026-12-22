@@ -9,7 +9,7 @@ use crate::eve::gr2::parse_gr2;
 
 pub const SOF_ROOT: &str = "res:/dx9/model/spaceobjectfactory/";
 
-/// Maps Sidereal's scene mesh keys to real EVE Online `(hull_name, faction_name)` pairs.
+/// Maps scene mesh keys to real EVE Online `(hull_name, faction_name)` pairs.
 pub fn lookup_hull_spec(key: &str) -> Option<(&'static str, &'static str)> {
     Some(match key {
         // Former Blender fleet ships -> now loaded DIRECTLY from EVE Online's real SOF hulls!
@@ -613,7 +613,7 @@ pub fn build_sof_hull(install: &EveInstall, hull_name: &str, faction_name: &str)
                     gloss = v;
                 }
             }
-            // Match Sidereal's Jita crate underside livery tweak
+            // Jita crate underside livery adjustment
             if hull_name == "jita" && m_idx == 4 && diff[0] > 0.7 {
                 diff = [0.045, 0.062, 0.081, 1.0];
             }
@@ -678,7 +678,7 @@ pub fn build_sof_hull(install: &EveInstall, hull_name: &str, faction_name: &str)
     let main_mesh = parse_gr2(&install.read_bytes(main_geo_path)?)
         .with_context(|| format!("Parsing main GR2 {main_geo_path}"))?;
 
-    // Compute normalization center and scale (matching Sidereal's scene coordinates!)
+    // Compute normalization center and scale for scene coordinates
     let mut bmin = Vec3::splat(f32::MAX);
     let mut bmax = Vec3::splat(f32::MIN);
     for &p in &main_mesh.positions {
