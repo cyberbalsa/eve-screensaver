@@ -1519,6 +1519,17 @@ unsafe fn draw_planet_actor(
         _ => None,
     };
     let t3 = Scene::world_detail(surface).and_then(|d| studio.assets.get(d).ok());
+    let t4 = if surface == "selene" {
+        studio.assets.get("selene2").ok()
+    } else {
+        None
+    };
+    let t5 = if surface == "selene" {
+        studio.assets.get("polesgrad").ok()
+    } else {
+        None
+    };
+    let t6 = studio.assets.get(&scene.refl_sky_key()).ok();
 
     let def = &studio.eve_shaders.default_black;
     let srvs = [
@@ -1526,6 +1537,9 @@ unsafe fn draw_planet_actor(
         Some(t1.as_ref().and_then(|a| a.textures.first()).unwrap_or(def).clone()),
         Some(t2.as_ref().and_then(|a| a.textures.first()).unwrap_or(def).clone()),
         Some(t3.as_ref().and_then(|a| a.textures.first()).unwrap_or(def).clone()),
+        Some(t4.as_ref().and_then(|a| a.textures.first()).unwrap_or(def).clone()),
+        Some(t5.as_ref().and_then(|a| a.textures.first()).unwrap_or(def).clone()),
+        Some(t6.as_ref().and_then(|a| a.textures.first()).unwrap_or(def).clone()),
     ];
     unsafe {
         studio.ctx.PSSetShaderResources(0, Some(&srvs));

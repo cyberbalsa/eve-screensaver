@@ -287,6 +287,8 @@ impl Scene {
                     set.insert(det.to_string());
                 }
                 if surf == "selene" {
+                    set.insert("selene2".to_string());
+                    set.insert("polesgrad".to_string());
                     set.insert("baseprint".to_string());
                     set.insert("baselights".to_string());
                 }

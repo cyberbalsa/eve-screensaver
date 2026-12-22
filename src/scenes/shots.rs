@@ -460,7 +460,7 @@ fn assembly_plant(u: f32) -> Scene {
     let t = u - 0.5;
     let mut s = Scene {
         camera: Viewpoint::new(Vec3::new(38.0 * t, -13.0 + 9.0 * t, 218.0 - 22.0 * t), Vec3::new(8.0 * t, 0.0, 0.0), 34.0, -0.022 * t),
-        sun: Vec3::new(1.0, 0.25, 0.78),
+        sun: Vec3::new(0.42, 0.28, 0.96),
         sunlight: Vec3::new(1.64, 1.88, 2.48),
         sun_glare: 0.48,
         spectral_type: "white",
@@ -481,8 +481,8 @@ fn assembly_plant(u: f32) -> Scene {
         seconds: u * 43.0,
         ..Default::default()
     };
-    s.planet("selene", Vec3::new(1490.0, -22.0, -4600.0), 1730.0, Vec3::new(0.046, -0.18 + u * 0.012, -0.39), None, Some(Vec3::new(0.94, 0.97, 1.02)), 1.35);
-    s.planet("gas", Vec3::new(-2730.0, -456.0, -10300.0), 598.0, Vec3::new(0.17, 1.3 + 0.058 * u, 0.04), Some(Vec3::new(0.12, 0.18, 0.13)), Some(Vec3::new(0.92, 0.90, 0.78)), 0.85);
+    s.planet("selene", Vec3::new(1340.0, -90.0, -4880.0), 1520.0, Vec3::new(0.06, -0.18 + u * 0.012, -0.34), None, Some(Vec3::new(0.92, 0.97, 1.05)), 1.05);
+    s.planet("gas", Vec3::new(-2580.0, -240.0, -10300.0), 545.0, Vec3::new(0.14, 1.3 + 0.058 * u, 0.04), Some(Vec3::new(0.18, 0.16, 0.11)), Some(Vec3::new(1.00, 0.96, 0.84)), 1.15);
     s.add("jita", Vec3::new(-64.0, -7.0, 0.0), 85.0, Vec3::new(0.0, 1.56, 0.0), 3.10);
     s.add_ex("port1", Vec3::new(148.0, 10.0, -428.0), Vec3::splat(88.0), Vec3::new(0.17, 6.015, -0.05), 4.8, Vec3::new(0.92, 0.95, 0.96), false);
     s.light(Vec3::new(-34.0, 18.0, 12.0), 24.0, Vec3::new(0.18, 0.65, 0.95));

@@ -402,6 +402,9 @@ Texture2D<float4> Tex0 : register(t0);
 Texture2D<float4> Tex1 : register(t1);
 Texture2D<float4> Tex2 : register(t2);
 Texture2D<float4> Tex3 : register(t3);
+Texture2D<float4> Tex4 : register(t4);
+Texture2D<float4> Tex5 : register(t5);
+TextureCube<float4> EnvCube : register(t6);
 
 struct StarPoint
 {
@@ -447,6 +450,7 @@ struct PlanetVert
     float2 uv : TEXCOORD1;
     float3 local : TEXCOORD2;
     float4 previous : TEXCOORD3;
+    float2 uv2 : TEXCOORD4;
 };
 
 PlanetVert PlanetVs(EveMeshIn v)
@@ -458,6 +462,7 @@ PlanetVert PlanetVs(EveMeshIn v)
     o.uv = v.uv;
     o.local = v.p;
     o.previous = mul(mul(float4(v.p, 1.0), OldWorld), PreviousVP);
+    o.uv2 = v.uv2;
     return o;
 }
 
@@ -518,10 +523,11 @@ SceneOut PlanetPs(PlanetVert i)
         float4 belts = Tex0.Sample(Surface, wind);
         float turbulence = Tex3.Sample(Surface, wind * float2(11.0, 6.0)).r;
         float4 storm = Tex1.Sample(Surface, wind * float2(4.0, 2.0));
-        float band = dot(belts.rgb, float3(0.33, 0.56, 0.11)) + (storm.a - 0.63) * 0.12 + (turbulence - 0.23) * 0.075;
-        land = lerp(float3(0.32, 0.205, 0.112), float3(0.93, 0.89, 0.72), smoothstep(0.13, 0.85, band));
-        land *= 0.83 + 0.47 * belts.r;
-        indirect += float3(0.056, 0.058, 0.062);
+        float band = dot(belts.rgb, float3(0.33, 0.56, 0.11)) + (storm.a - 0.63) * 0.08 + (turbulence - 0.23) * 0.05;
+        land = lerp(float3(0.58, 0.49, 0.34), float3(0.95, 0.91, 0.78), smoothstep(0.16, 0.84, band));
+        land *= 0.90 + 0.22 * belts.r;
+        direct = pow(saturate(nl + 0.08), 0.58) * (0.72 + 0.10 * Key.rgb);
+        indirect += float3(0.085, 0.088, 0.095);
     }
     else if (Properties.z == 5) // Lava / Cinder
     {
@@ -540,19 +546,105 @@ SceneOut PlanetPs(PlanetVert i)
         spec = pow(saturate(dot(bump, normalize(v + sun))), 58.0) * 0.085 * Key.rgb;
         indirect += 0.037;
     }
-    else if (Properties.z == 7) // Moon / Selene + Moonbase decal
+    else if (Properties.z == 7) // EVE SimpleMoon.sm_hi + p_moon_jita4-4_moonbase.black
     {
-        float3 basalt = Tex3.Sample(Surface, uv * float2(7.0, 3.5)).rgb;
-        float dust = saturate(h * 0.84 + basalt.r * 0.56 + basalt.b * 0.26 - 0.19);
-        land = (0.095 + 0.48 * pow(dust, 1.50)) * clamp(0.82 + 1.65 * (facing - nl), 0.22, 1.68);
-        direct = (0.28 + 0.72 * saturate(nl + 0.20)) * (0.64 + 0.14 * Key.rgb);
-        indirect = 0.080;
-        float2 baseUV = i.local.xy * float2(1.72, -1.72) + 0.5;
+        // Exact constants extracted from `res:/dx9/model/worldobject/planet/template/moon/p_moon_jita4-4_moonbase.black`
+        const float2 fresnelFactors = float2(4.5121, 1.9);
+        const float roughness = 0.6989;
+        const float randomSeed = 12.0;
+        const float3 detailsFactors = float3(1.9424, 1.3135, 1.0705);
+        const float detailsTiling = 3.0;
+        const float rampBias = 0.1757;
+        const float3 ramp1 = float3(0.3843, 0.3725, 0.3608);
+        const float3 ramp2 = float3(0.6471, 0.6431, 0.6275);
+        const float3 ramp3 = float3(0.1804, 0.1922, 0.1922);
+        const float3 detailMaskColor = float3(0.8157, 0.7804, 0.7490);
+        const float3 moonFresnelColor = float3(0.6902, 0.6863, 0.6863);
+
+        // Dual heightmap sampling (`NormalHeight1` = Tex0, `NormalHeight2` = Tex4) in both equirectangular & polar UVs
+        float4 seed = randomSeed * float4(0.1, 0.01, 0.01, 0.1);
+        float4 poleUV = float4(i.uv2 * 0.75, i.uv2 * 0.50) + seed;
+        float4 equiUV = float4(uv * float2(3.0, 1.5), uv * float2(2.0, 1.0)) + seed;
+
+        float poleGrad = Tex5.Sample(Surface, uv).r;
+        float invPole = 1.0 - poleGrad;
+        float poleMask = saturate(2.0 * invPole * invPole * invPole);
+
+        float hPole = min(Tex4.Sample(Surface, poleUV.xy).r, Tex0.Sample(Surface, poleUV.zw).r);
+        float hEqui = min(Tex4.Sample(Surface, equiUV.xy).r, Tex0.Sample(Surface, equiUV.zw).r);
+        float mh = lerp(hEqui, hPole, poleMask);
+
+        // Exact 4-tap product gradient normal from SimpleMoon.sm_hi (scaled by 200.0 & Roughness)
+        float eU1 = Tex4.Sample(Surface, equiUV.xy + float2(0.000366, 0.0)).r * Tex0.Sample(Surface, equiUV.zw + float2(0.000244, 0.0)).r;
+        float eU0 = Tex4.Sample(Surface, equiUV.xy - float2(0.000366, 0.0)).r * Tex0.Sample(Surface, equiUV.zw - float2(0.000244, 0.0)).r;
+        float eV1 = Tex4.Sample(Surface, equiUV.xy + float2(0.0, 0.000366)).r * Tex0.Sample(Surface, equiUV.zw + float2(0.0, 0.000244)).r;
+        float eV0 = Tex4.Sample(Surface, equiUV.xy - float2(0.0, 0.000366)).r * Tex0.Sample(Surface, equiUV.zw - float2(0.0, 0.000244)).r;
+        float2 eqSlope = normalize(float3((eU0 - eU1) * 200.0, (eV0 - eV1) * 200.0, 2.0)).xy * roughness;
+        float3 eqN = normalize(float3(eqSlope * mh, sqrt(max(0.0, 1.0 - dot(eqSlope, eqSlope)))));
+
+        float pU1 = Tex4.Sample(Surface, poleUV.xy + float2(0.000366, 0.0)).r * Tex0.Sample(Surface, poleUV.zw + float2(0.000244, 0.0)).r;
+        float pU0 = Tex4.Sample(Surface, poleUV.xy - float2(0.000366, 0.0)).r * Tex0.Sample(Surface, poleUV.zw - float2(0.000244, 0.0)).r;
+        float pV1 = Tex4.Sample(Surface, poleUV.xy + float2(0.0, 0.000366)).r * Tex0.Sample(Surface, poleUV.zw + float2(0.0, 0.000244)).r;
+        float pV0 = Tex4.Sample(Surface, poleUV.xy - float2(0.0, 0.000366)).r * Tex0.Sample(Surface, poleUV.zw - float2(0.0, 0.000244)).r;
+        float2 poSlope = normalize(float3((pU0 - pU1) * 200.0, (pV0 - pV1) * 200.0, 2.0)).xy * roughness;
+        float3 poN = normalize(float3(poSlope * mh, sqrt(max(0.0, 1.0 - dot(poSlope, poSlope)))));
+
+        float3 tsN = normalize(lerp(eqN, poN, poleMask));
+        float3 moonN = normalize(east * tsN.x + north * tsN.y + n * tsN.z);
+
+        // Exact SimpleMoon DetailTexture (`moondetail02_p.dds`) & 3-stop height color ramp
+        float3 detPole = Tex3.Sample(Surface, i.uv2 * (detailsTiling * 0.25)).rgb;
+        float3 detEqui = Tex3.Sample(Surface, uv * float2(detailsTiling * 2.0, detailsTiling)).rgb;
+        float3 det = lerp(detEqui, detPole, poleMask);
+
+        float detMod = lerp(det.r * detailsFactors.x, det.b * detailsFactors.z, mh);
+        float rampT = mh / rampBias;
+        float3 rampCol = lerp(lerp(ramp3, ramp2, saturate(rampT)), ramp1, saturate(rampT - 1.0));
+        float3 moonAlbedo = lerp(rampCol * detMod, detailMaskColor, saturate(det.g * detailsFactors.y));
+
+        // Exact SimpleMoon Fresnel + ReflectionMap cubemap (mip 4, 1.5x saturation)
+        float mnl = dot(moonN, sun);
+        float halfL = saturate((mnl + 1.0) * 0.5);
+        float shiftL = (mnl + 1.0) * 0.5 - 0.1;
+        float wrap = pow(max(0.0001, halfL * 0.91), 1.063);
+        float rimW = (0.9 - 2.0 * abs(0.5 - wrap)) * pow(saturate(1.0 - dot(v, sun)), 3.0);
+        float fres = pow(max(0.0001, 1.0 - saturate(dot(n, v))), fresnelFactors.x);
+        float3 fresCol = fres * fresnelFactors.y * moonFresnelColor;
+        float3 reflMask = max(0.0, saturate(poleGrad * pow(max(0.0001, fresCol), 0.6) * max(0.0, rimW)) - 0.3);
+
+        float3 halfVec = normalize(lerp(n, sun, 0.5));
+        float3 reflDir = reflect(-sun, halfVec);
+        float3 envSample = EnvCube.SampleLevel(Film, reflDir, 4.0).rgb;
+        float envLuma = dot(envSample, float3(0.299, 0.587, 0.114));
+        envSample = (envSample - envLuma) * 1.5 + envLuma;
+        moonAlbedo = lerp(moonAlbedo, envSample, reflMask);
+
+        // SimpleMoon lighting in sRGB space -> exact sRGB-to-linear conversion matching EVE
+        float sunTerm = max(shiftL * shiftL * shiftL, wrap * halfL) * 0.9 + halfL * 0.1;
+        float3 sunNorm = Key.rgb / max(peak(Key.rgb), 0.01);
+        float3 sunKey = lerp(float3(1.0, 1.0, 1.0), sunNorm, 0.55) * 2.35;
+        float3 envFill = (0.48 + 0.52 * envSample) * lerp(float3(0.78, 0.86, 0.96), Ambient.rgb / max(peak(Ambient.rgb), 0.01), 0.35);
+        float3 srgbLit = moonAlbedo * (sunKey * sunTerm * (1.0 + fresCol * 0.65) + envFill * (0.48 + 0.52 * wrap))
+                       + moonAlbedo * (1.0 - halfL) * (1.0 - wrap) * envFill * 0.55;
+        // Subtle cool silver limb glow matching Jita IV-4 in-game SimpleMoon Fresnel rim
+        srgbLit += fresCol * (0.20 + 0.34 * halfL) * (0.55 + 0.45 * envSample);
+
+        float3 linearMoon = extendedSrgbToLinear(max(0.0, srgbLit));
+
+        // Jita IV - Moon 4 MoonBase (`p_moon_jita4-4_moonbase.black`: subtle footprint + golden city web)
+        float2 baseUV = i.local.xy * float2(1.52, -1.52) + 0.5;
         float4 baseMap = Tex1.Sample(Film, baseUV);
         float4 lightsMap = Tex2.Sample(Film, baseUV);
-        float onBase = step(0.76, i.local.z) * step(max(abs(baseUV.x - 0.5), abs(baseUV.y - 0.5)), 0.5);
-        land = lerp(land, baseMap.rgb * 0.48, onBase * baseMap.a * 0.50);
-        night = (0.055 * baseMap.rgb * baseMap.a + dot(lightsMap.rgb, float3(0.66, 0.48, 0.28))) * onBase * float3(2.35, 1.65, 0.82);
+        float onBase = step(0.72, i.local.z) * step(max(abs(baseUV.x - 0.5), abs(baseUV.y - 0.5)), 0.5);
+        linearMoon = lerp(linearMoon, linearMoon * (0.76 + 0.36 * baseMap.rgb), onBase * baseMap.a * 0.60);
+        float cityMask = dot(lightsMap.rgb, float3(0.78, 0.58, 0.30));
+        night = float3(3.6, 2.75, 1.45) * cityMask * onBase;
+
+        float3 rgbMoon = (linearMoon + night) * Diffuse.rgb * Emission.w;
+        SceneOut mo;
+        mo.colour = float4(rgbMoon, 0.0);
+        mo.velocity = i.clip.xy * Size.xy - projectUV(i.previous);
+        return mo;
     }
 
     float3 rgb = (land * (direct + indirect) + spec + night) * Diffuse.rgb * Emission.w;
@@ -560,9 +652,12 @@ SceneOut PlanetPs(PlanetVert i)
     {
         float light = saturate(0.46 + 0.64 * nl);
         float3 airColour = Air.rgb * (0.1 + 1.7 * light) + Key.rgb * 0.03 * pow(light, 6.0);
-        float sunset = exp(-abs(nl) * 16.0) * smoothstep(0.05, 0.83, limb);
         rgb = rgb * (1.0 - 0.35 * pow(limb, 4.0)) + airColour * (0.7 * pow(limb, 5.0) + 0.8 * pow(limb, 18.0) + 0.055 * light);
-        rgb += float3(1.0, 0.27, 0.055) * sunset * (0.11 + 0.48 * pow(limb, 5.0));
+        if (Properties.z != 4.0) // Earthlike sunset scatter only on terrestrial worlds, not gas giants
+        {
+            float sunset = exp(-abs(nl) * 16.0) * smoothstep(0.05, 0.83, limb);
+            rgb += float3(1.0, 0.27, 0.055) * sunset * (0.11 + 0.48 * pow(limb, 5.0));
+        }
     }
 
     SceneOut o;
